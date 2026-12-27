@@ -551,3 +551,34 @@ CREATE TABLE dbo.CheckIn
     CONSTRAINT CK_CheckIn_ThoiGian CHECK (ThoiGianRa IS NULL OR ThoiGianRa > ThoiGianVao)
 );
 GO
+
+/* ---------------------------------------------------------------------
+   Bảng tổng hợp cho báo cáo (Chương 3.3.3 [V3] / KB-10)
+   TongHopDoanhThuNgay: cập nhật ngay trong giao dịch thanh toán.
+   TongHopLapDayGio:    nạp theo lô bằng usp_Job_TongHopLapDay.
+   --------------------------------------------------------------------- */
+IF OBJECT_ID(N'dbo.TongHopDoanhThuNgay', N'U') IS NULL
+CREATE TABLE dbo.TongHopDoanhThuNgay
+(
+    MaCN         INT           NOT NULL,
+    Ngay         DATE          NOT NULL,
+    TongDoanhThu DECIMAL(18,0) NOT NULL,
+    SoHoaDon     INT           NOT NULL,
+    CONSTRAINT PK_TongHopDoanhThuNgay PRIMARY KEY CLUSTERED (MaCN, Ngay),
+    CONSTRAINT FK_THDoanhThu_ChiNhanh FOREIGN KEY (MaCN) REFERENCES dbo.ChiNhanh (MaCN)
+);
+GO
+
+IF OBJECT_ID(N'dbo.TongHopLapDayGio', N'U') IS NULL
+CREATE TABLE dbo.TongHopLapDayGio
+(
+    MaCN      INT     NOT NULL,
+    Ngay      DATE    NOT NULL,
+    Gio       TINYINT NOT NULL,
+    SoHoiVien INT     NOT NULL,
+    CONSTRAINT PK_TongHopLapDayGio PRIMARY KEY CLUSTERED (MaCN, Ngay, Gio),
+    CONSTRAINT FK_THLapDay_ChiNhanh FOREIGN KEY (MaCN) REFERENCES dbo.ChiNhanh (MaCN),
+    CONSTRAINT CK_THLapDay_Gio CHECK (Gio BETWEEN 0 AND 23)
+);
+GO
+
