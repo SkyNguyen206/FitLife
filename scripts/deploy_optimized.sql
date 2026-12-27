@@ -31,5 +31,11 @@ PRINT N'== [3] SEED (full) ==';
 :r 03_seed/04_seed_checkin_bulk.sql
 :r 03_seed/05_seed_roles_hr_pt.sql
 
+USE FitLifeHub;
+GO
+EXEC dbo.usp_TongHop_DoanhThu;
+EXEC dbo.usp_Job_TongHopLapDay;
+GO
+  
 PRINT N'== DEPLOY OPTIMIZED DONE ==';
 GO
