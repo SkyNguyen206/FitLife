@@ -30,6 +30,9 @@
  *  13. usp_ThongKe_SanPhamBanChay       - Thống kê sản phẩm bán chạy.
  *  14. usp_BaoCao_TonKho                - Báo cáo tồn kho.
  *  15. usp_BaoCao_TyLeLapDay            - Tỷ lệ lấp đầy theo khung giờ (DM-15).
+ *  16. usp_TongHop_DoanhThu             - Nạp lại bảng tổng hợp doanh thu.
+ *  17. usp_Job_TongHopLapDay            - Nạp bảng tổng hợp lấp đầy theo giờ.
+ *  18. usp_DoiSoat_DoanhThu             - Đối soát tổng hợp với hóa đơn gốc.
  *
  * NGUYÊN TẮC XỬ LÝ:
  *   - Thanh toán thất bại: không ghi hóa đơn và không trừ tồn kho.
@@ -79,7 +82,7 @@ GO
 --            @GiamGia DECIMAL(18,0) (tiền giảm theo hạng), @SoTienThanhToan DECIMAL(18,0) (tổng sau giảm)
 -- Ghi chú:   Thử lại tối đa 3 lần khi deadlock (1205), chờ 50 ms/lần; @HV được đặt lại từ @MaHV
 --            vì hồ sơ mới đã bị rollback. Cần xác nhận: khi @ThanhToanThanhCong = 0, procedure
---            RETURN 0 mà không gán các tham số OUTPUT (giữ NULL mặc định) – mã gốc giữ nguyên.
+--            RETURN 1 mà không gán các tham số OUTPUT (giữ NULL mặc định) – mã gốc giữ nguyên.
 /*
 - Không coi thanh toán thất bại là thành công.
 - Kiểm tra cả trường hợp hình thức thanh toán NULL.
@@ -402,6 +405,18 @@ BEGIN
                     @HangMoi = @HangMoi OUTPUT,
                     @Now = @Now;
             END;
+
+            -- Bước 8.17b: Ghi nhận doanh thu vào bảng tổng hợp [V3].
+            -- Cùng transaction với hóa đơn nên mỗi MaHD được cộng đúng một lần.
+            -- Thực hiện cuối giao dịch để giữ khóa dòng tổng hợp ngắn nhất.
+            UPDATE dbo.TongHopDoanhThuNgay WITH (UPDLOCK, HOLDLOCK)
+            SET TongDoanhThu = TongDoanhThu + @SoTienThanhToan,
+                SoHoaDon = SoHoaDon + 1
+            WHERE MaCN = @MaCN AND Ngay = @HomNay;
+
+            IF @@ROWCOUNT = 0
+                INSERT INTO dbo.TongHopDoanhThuNgay (MaCN, Ngay, TongDoanhThu, SoHoaDon)
+                VALUES (@MaCN, @HomNay, @SoTienThanhToan, 1);
 
             -- Bước 8.18: Hoàn tất transaction.
             -- Chỉ commit khi tất cả thao tác lập hóa đơn, trừ kho,
@@ -914,62 +929,27 @@ BEGIN
     IF @CapDo IS NULL OR @CapDo NOT IN (N'NGAY', N'THANG', N'QUY', N'NAM')
         THROW 50020, N'Cấp độ báo cáo không hợp lệ.', 1;
 
-    -- Bước 3: Tính doanh thu sau giảm giá của từng hóa đơn.
-    -- Doanh thu = Tổng tiền hàng - Giảm giá hóa đơn.
-    ;WITH DoanhThuHoaDon AS
-    (
-        SELECT
-            hd.MaHD,
-            hd.MaCN,
-            hd.NgayLap,
-            SUM(ct.SoLuong * ct.DonGia) - hd.GiamGia AS DoanhThu
-        FROM dbo.HoaDon AS hd
-        JOIN dbo.ChiTietHoaDon AS ct
-            ON ct.MaHD = hd.MaHD
-        WHERE hd.NgayLap >= @TuNgay
-          AND hd.NgayLap < DATEADD(DAY, 1, @DenNgay)
-          AND (@MaCN IS NULL OR hd.MaCN = @MaCN)
-        GROUP BY
-            hd.MaHD,
-            hd.MaCN,
-            hd.NgayLap,
-            hd.GiamGia
-    ),
-
-    -- Bước 4: Xác định kỳ báo cáo theo cấp độ được chọn.
-    -- NGAY: ngày lập; THANG: ngày đầu tháng; QUY: ngày đầu quý;
-    -- NAM: ngày đầu năm.
-    GomNhom AS
-    (
-        SELECT
-            MaCN,
-            CASE @CapDo
-                WHEN N'NGAY' THEN CAST(NgayLap AS DATE)
-                WHEN N'THANG' THEN
-                    DATEFROMPARTS(YEAR(NgayLap), MONTH(NgayLap), 1)
-                WHEN N'QUY' THEN
-                    DATEFROMPARTS(
-                        YEAR(NgayLap),
-                        ((DATEPART(QUARTER, NgayLap) - 1) * 3) + 1,
-                        1
-                    )
-                WHEN N'NAM' THEN
-                    DATEFROMPARTS(YEAR(NgayLap), 1, 1)
-            END AS KyBaoCao,
-            DoanhThu
-        FROM DoanhThuHoaDon
-    )
-
-    -- Bước 5: Tổng hợp số hóa đơn và doanh thu theo chi nhánh, kỳ báo cáo.
+    -- Bước 3: Đọc từ bảng tổng hợp ngày [V3], gom theo cấp độ được chọn.
     SELECT
-        MaCN,
+        t.MaCN,
         @CapDo AS CapDoBaoCao,
-        KyBaoCao,
-        COUNT(*) AS SoHoaDon,
-        SUM(DoanhThu) AS TongDoanhThu
-    FROM GomNhom
-    GROUP BY MaCN, KyBaoCao
-    ORDER BY KyBaoCao DESC, MaCN;
+        k.KyBaoCao,
+        SUM(t.SoHoaDon) AS SoHoaDon,
+        SUM(t.TongDoanhThu) AS TongDoanhThu
+    FROM dbo.TongHopDoanhThuNgay AS t
+    CROSS APPLY (
+        SELECT CASE @CapDo
+            WHEN N'NGAY'  THEN t.Ngay
+            WHEN N'THANG' THEN DATEFROMPARTS(YEAR(t.Ngay), MONTH(t.Ngay), 1)
+            WHEN N'QUY'   THEN DATEFROMPARTS(YEAR(t.Ngay), (DATEPART(QUARTER, t.Ngay) - 1) * 3 + 1, 1)
+            ELSE DATEFROMPARTS(YEAR(t.Ngay), 1, 1)
+        END AS KyBaoCao
+    ) AS k
+    WHERE t.Ngay >= @TuNgay
+      AND t.Ngay <= @DenNgay
+      AND (@MaCN IS NULL OR t.MaCN = @MaCN)
+    GROUP BY t.MaCN, k.KyBaoCao
+    ORDER BY TongDoanhThu DESC, k.KyBaoCao DESC, t.MaCN;
 END;
 GO
 
@@ -1118,6 +1098,35 @@ GO
  * Cách tính: (số lượt check-in trong khung giờ / số ngày của kỳ) / SucChua * 100.
  *            Đây là tỷ lệ LƯỢT VÀO, không phải số người có mặt đồng thời.
  *********************************************************************************/
+CREATE OR ALTER FUNCTION dbo.fn_LapDayTheoGio (@TuNgay DATE, @DenNgay DATE)
+RETURNS TABLE
+AS
+RETURN
+    -- Số hội viên CÓ MẶT trong từng giờ (KB-10). Lượt chưa check-out:
+    -- hôm nay tính đến hiện tại, ngày cũ chỉ tính giờ vào.
+    SELECT ci.MaCN,
+           CAST(s.Moc AS DATE) AS Ngay,
+           CAST(DATEPART(HOUR, s.Moc) AS TINYINT) AS Gio,
+           COUNT(DISTINCT ci.MaHV) AS SoHoiVien
+    FROM dbo.CheckIn AS ci
+    CROSS APPLY (VALUES (
+        DATEADD(HOUR, DATEDIFF(HOUR, '19000101', ci.ThoiGianVao), CAST('19000101' AS DATETIME2(3))),
+        ISNULL(ci.ThoiGianRa,
+               CASE WHEN CAST(ci.ThoiGianVao AS DATE) = CAST(SYSDATETIME() AS DATE)
+                    THEN CAST(SYSDATETIME() AS DATETIME2(3)) ELSE ci.ThoiGianVao END)
+    )) AS v(GioVao, GioRa)
+    CROSS APPLY (VALUES (0),(1),(2),(3),(4),(5),(6),(7),(8),(9),(10),(11),
+                        (12),(13),(14),(15),(16),(17),(18),(19),(20),(21),(22),(23)) AS n(n)
+    CROSS APPLY (VALUES (DATEADD(HOUR, n.n, v.GioVao))) AS s(Moc)
+    -- Lùi 1 ngày để không bỏ sót lượt kéo qua nửa đêm.
+    WHERE ci.ThoiGianVao >= DATEADD(DAY, -1, CAST(@TuNgay AS DATETIME2(3)))
+      AND ci.ThoiGianVao <  DATEADD(DAY, 1, CAST(@DenNgay AS DATETIME2(3)))
+      AND (n.n = 0 OR s.Moc < v.GioRa)
+      AND s.Moc >= CAST(@TuNgay AS DATETIME2(3))
+      AND s.Moc <  DATEADD(DAY, 1, CAST(@DenNgay AS DATETIME2(3)))
+    GROUP BY ci.MaCN, CAST(s.Moc AS DATE), CAST(DATEPART(HOUR, s.Moc) AS TINYINT);
+GO
+
 CREATE OR ALTER PROCEDURE dbo.usp_BaoCao_TyLeLapDay
     @TuNgay DATE,
     @DenNgay DATE,
@@ -1130,23 +1139,134 @@ BEGIN
         THROW 50020, N'Khoảng thời gian không hợp lệ.', 1;
 
     DECLARE @SoNgay INT = DATEDIFF(DAY, @TuNgay, @DenNgay) + 1;
-    -- Cận dạng nửa mở trên cột partition để partition elimination hoạt động.
-    DECLARE @Tu DATETIME2(3) = @TuNgay,
-            @Den DATETIME2(3) = DATEADD(DAY, 1, CAST(@DenNgay AS DATETIME2(3)));
+    DECLARE @HomNay DATE = CAST(SYSDATETIME() AS DATE);
 
+    -- Ngày đã tổng hợp đọc từ TongHopLapDayGio; phần chưa tổng hợp (gồm hôm nay)
+    -- tính trực tiếp từ CheckIn.
+    DECLARE @TuTrucTiep DATE =
+        ISNULL(DATEADD(DAY, 1, (SELECT MAX(Ngay) FROM dbo.TongHopLapDayGio)), @TuNgay);
+    IF @TuTrucTiep > @HomNay SET @TuTrucTiep = @HomNay;
+    IF @TuTrucTiep < @TuNgay SET @TuTrucTiep = @TuNgay;
+
+    ;WITH DuLieu AS
+    (
+        SELECT MaCN, Gio, SoHoiVien
+        FROM dbo.TongHopLapDayGio
+        WHERE Ngay >= @TuNgay AND Ngay <= @DenNgay AND Ngay < @TuTrucTiep
+        UNION ALL
+        SELECT MaCN, Gio, SoHoiVien
+        FROM dbo.fn_LapDayTheoGio(@TuTrucTiep, @DenNgay)
+        WHERE @TuTrucTiep <= @DenNgay
+    )
     SELECT
-        ci.MaCN,
+        d.MaCN,
         cn.TenCN,
-        DATEPART(HOUR, ci.ThoiGianVao) AS KhungGio,
-        COUNT(*) AS SoLuotVao,
-        CAST(COUNT(*) * 100.0 / @SoNgay / cn.SucChua AS DECIMAL(9,2)) AS TyLeLapDay
-    FROM dbo.CheckIn AS ci
-    JOIN dbo.ChiNhanh AS cn ON cn.MaCN = ci.MaCN
-    WHERE ci.ThoiGianVao >= @Tu
-      AND ci.ThoiGianVao < @Den
-      AND (@MaCN IS NULL OR ci.MaCN = @MaCN)
-    GROUP BY ci.MaCN, cn.TenCN, cn.SucChua, DATEPART(HOUR, ci.ThoiGianVao)
-    ORDER BY ci.MaCN, KhungGio
+        d.Gio AS KhungGio,
+        SUM(d.SoHoiVien) AS SoHoiVienCoMat,
+        CAST(SUM(d.SoHoiVien) * 100.0 / @SoNgay / cn.SucChua AS DECIMAL(9,2)) AS TyLeLapDay
+    FROM DuLieu AS d
+    JOIN dbo.ChiNhanh AS cn ON cn.MaCN = d.MaCN
+    WHERE @MaCN IS NULL OR d.MaCN = @MaCN
+    GROUP BY d.MaCN, cn.TenCN, cn.SucChua, d.Gio
+    ORDER BY d.MaCN, d.Gio
     OPTION (RECOMPILE);
+END;
+GO
+
+-- [V3] Nạp lại tổng hợp doanh thu từ dữ liệu gốc (sau seed hoặc khi đối soát thấy lệch).
+CREATE OR ALTER PROCEDURE dbo.usp_TongHop_DoanhThu
+    @TuNgay DATE = NULL,
+    @DenNgay DATE = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+    SELECT @TuNgay = ISNULL(@TuNgay, '19000101'), @DenNgay = ISNULL(@DenNgay, '99991231');
+
+    BEGIN TRANSACTION;
+
+    DELETE FROM dbo.TongHopDoanhThuNgay WITH (TABLOCKX)
+    WHERE Ngay >= @TuNgay AND Ngay <= @DenNgay;
+
+    INSERT INTO dbo.TongHopDoanhThuNgay (MaCN, Ngay, TongDoanhThu, SoHoaDon)
+    SELECT h.MaCN, h.NgayLap, SUM(h.DoanhThu), COUNT(*)
+    FROM (
+        SELECT hd.MaHD, hd.MaCN, hd.NgayLap,
+               SUM(ct.SoLuong * ct.DonGia) - hd.GiamGia AS DoanhThu
+        FROM dbo.HoaDon AS hd
+        JOIN dbo.ChiTietHoaDon AS ct ON ct.MaHD = hd.MaHD
+        WHERE hd.NgayLap >= @TuNgay AND hd.NgayLap <= @DenNgay
+        GROUP BY hd.MaHD, hd.MaCN, hd.NgayLap, hd.GiamGia
+    ) AS h
+    GROUP BY h.MaCN, h.NgayLap;
+
+    COMMIT TRANSACTION;
+END;
+GO
+
+-- [V3] Tổng hợp lượt có mặt theo giờ cho các ngày đã kết thúc.
+-- Không truyền tham số: nạp tiếp từ ngày cuối đã có (làm lại 1 ngày) đến hôm qua.
+CREATE OR ALTER PROCEDURE dbo.usp_Job_TongHopLapDay
+    @TuNgay DATE = NULL,
+    @DenNgay DATE = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    DECLARE @HomQua DATE = DATEADD(DAY, -1, CAST(SYSDATETIME() AS DATE));
+    SET @DenNgay = CASE WHEN @DenNgay IS NULL OR @DenNgay > @HomQua THEN @HomQua ELSE @DenNgay END;
+    SET @TuNgay = COALESCE(@TuNgay,
+                           (SELECT MAX(Ngay) FROM dbo.TongHopLapDayGio),
+                           (SELECT CAST(MIN(ThoiGianVao) AS DATE) FROM dbo.CheckIn));
+    IF @TuNgay IS NULL OR @TuNgay > @DenNgay RETURN;
+
+    BEGIN TRANSACTION;
+
+    DELETE FROM dbo.TongHopLapDayGio
+    WHERE Ngay >= @TuNgay AND Ngay <= @DenNgay;
+
+    INSERT INTO dbo.TongHopLapDayGio (MaCN, Ngay, Gio, SoHoiVien)
+    SELECT MaCN, Ngay, Gio, SoHoiVien
+    FROM dbo.fn_LapDayTheoGio(@TuNgay, @DenNgay);
+
+    COMMIT TRANSACTION;
+END;
+GO
+
+-- [V3] Đối soát: trả về các (chi nhánh, ngày) mà tổng hợp lệch dữ liệu gốc.
+CREATE OR ALTER PROCEDURE dbo.usp_DoiSoat_DoanhThu
+    @TuNgay DATE,
+    @DenNgay DATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    ;WITH Goc AS
+    (
+        SELECT h.MaCN, h.NgayLap AS Ngay, SUM(h.DoanhThu) AS DoanhThu, COUNT(*) AS SoHoaDon
+        FROM (
+            SELECT hd.MaHD, hd.MaCN, hd.NgayLap,
+                   SUM(ct.SoLuong * ct.DonGia) - hd.GiamGia AS DoanhThu
+            FROM dbo.HoaDon AS hd
+            JOIN dbo.ChiTietHoaDon AS ct ON ct.MaHD = hd.MaHD
+            WHERE hd.NgayLap >= @TuNgay AND hd.NgayLap <= @DenNgay
+            GROUP BY hd.MaHD, hd.MaCN, hd.NgayLap, hd.GiamGia
+        ) AS h
+        GROUP BY h.MaCN, h.NgayLap
+    ),
+    TongHop AS
+    (
+        SELECT MaCN, Ngay, TongDoanhThu, SoHoaDon
+        FROM dbo.TongHopDoanhThuNgay
+        WHERE Ngay >= @TuNgay AND Ngay <= @DenNgay
+    )
+    SELECT ISNULL(g.MaCN, t.MaCN) AS MaCN, ISNULL(g.Ngay, t.Ngay) AS Ngay,
+           g.DoanhThu AS DoanhThuGoc, t.TongDoanhThu AS DoanhThuTongHop,
+           g.SoHoaDon AS SoHoaDonGoc, t.SoHoaDon AS SoHoaDonTongHop
+    FROM Goc AS g
+    FULL JOIN TongHop AS t ON t.MaCN = g.MaCN AND t.Ngay = g.Ngay
+    WHERE g.MaCN IS NULL OR t.MaCN IS NULL
+       OR g.DoanhThu <> t.TongDoanhThu OR g.SoHoaDon <> t.SoHoaDon;
 END;
 GO
