@@ -92,10 +92,10 @@ DECLARE @HangSIL INT = (SELECT MaHang FROM dbo.HangThanhVien WHERE TenHang = N'S
 DECLARE @HangGLD INT = (SELECT MaHang FROM dbo.HangThanhVien WHERE TenHang = N'Gold');
 
 /* ---------------------------------------------------------------------
-   S1) @ThanhToanThanhCong = 0 → RETURN 0, không ghi hóa đơn, không trừ kho
+   S1) @ThanhToanThanhCong = 0 → RETURN 1, không ghi hóa đơn, không trừ kho
        [CAN XAC NHAN] OUTPUT không được gán (giữ NULL) – mã gốc giữ nguyên.
    --------------------------------------------------------------------- */
-PRINT N'== [S1] Thanh toan that bai (RETURN 0, khong ghi) ==';
+PRINT N'== [S1] Thanh toan that bai (RETURN 1, khong ghi) ==';
 BEGIN TRAN;
 BEGIN TRY
     EXEC #M2_Prep 1, 100000, 10, @MaSP OUTPUT;
@@ -232,24 +232,26 @@ BEGIN CATCH
 END CATCH;
 IF @@TRANCOUNT > 0 ROLLBACK;
 
-PRINT N'== [S6] Hai goi cung LoaiGoi -> 50017 ==';
+PRINT N'== [S6] Hai goi cung LoaiGoi trong 1 hoa don -> tao 2 GoiDaMua ==';
 BEGIN TRAN;
 BEGIN TRY
     EXEC #M2_Prep 1, 100000, 10, @MaSP OUTPUT;
-    DECLARE @GoiGym2 INT = (SELECT TOP (1) MaGoi FROM dbo.GoiDichVu
-                            WHERE LoaiGoi = N'Gym' AND MaGoi <> @GoiGym);
+    INSERT dbo.HoiVien (HoTenHV, GioiTinh, NgaySinh, CCCD, SDTHV, NgayDangKy, DiemTichLuy)
+    VALUES (N'HV S6', N'Nam', '1990-01-01', '000000002106', '0900002106', '2020-01-01', 0);
+    DECLARE @HV_S6 INT = SCOPE_IDENTITY();
+    INSERT dbo.LichSuHang (MaHV, ThoiDiemHieuLuc, MaHang)
+    VALUES (@HV_S6, '2020-01-01T00:00:00', @HangSIL);
     DELETE @Dong;
     INSERT @Dong (STT, MaSP, MaGoi, SoLuong)
-    VALUES (1, NULL, @GoiGym, 1), (2, NULL, @GoiGym2, 1);
-    BEGIN TRY
-        EXEC dbo.usp_ThanhToan_HoaDon -9001, -9001, @Dong, N'Tiền mặt', 1, -9999,
-             NULL, NULL, NULL, NULL, NULL, NULL, '2026-06-01T00:00:00';
-        RAISERROR(N'FAIL: mong doi 50017.', 16, 1);
-    END TRY
-    BEGIN CATCH
-        SET @Err = ERROR_NUMBER();
-        IF @Err <> 50017 RAISERROR(N'FAIL: mong 50017, nhan %d.', 16, 1, @Err);
-    END CATCH;
+    VALUES (1, NULL, @GoiGym, 1), (2, NULL, @GoiGym, 1);
+    EXEC dbo.usp_ThanhToan_HoaDon -9001, -9001, @Dong, N'Tiền mặt', 1, @HV_S6,
+         NULL, NULL, NULL, NULL, NULL, NULL, '2026-06-01T00:00:00',
+         @MaHD OUTPUT, @Tong OUTPUT, @GG OUTPUT, @TT OUTPUT;
+    IF (SELECT COUNT(*) FROM dbo.GoiDaMua WHERE MaHD = @MaHD) <> 2
+        RAISERROR(N'FAIL: phai co 2 GoiDaMua.', 16, 1);
+    IF NOT EXISTS (SELECT 1 FROM dbo.TongHopDoanhThuNgay
+                   WHERE MaCN = -9001 AND Ngay = '2026-06-01' AND SoHoaDon = 1 AND TongDoanhThu = @TT)
+        RAISERROR(N'FAIL: bang tong hop doanh thu khong khop.', 16, 1);
     SET @Pass += 1; PRINT N'  PASS: S6';
 END TRY
 BEGIN CATCH
