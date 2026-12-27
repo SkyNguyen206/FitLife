@@ -551,9 +551,3 @@ CREATE TABLE dbo.CheckIn
     CONSTRAINT CK_CheckIn_ThoiGian CHECK (ThoiGianRa IS NULL OR ThoiGianRa > ThoiGianVao)
 );
 GO
-
-    CONSTRAINT FK_ChiTietHoaDonSP_SanPham
-        FOREIGN KEY (MaSP)
-        REFERENCES dbo.SanPham(MaSP)
-);
-GO
