@@ -105,7 +105,7 @@ IF OBJECT_ID(N'dbo.CheckIn', N'U') IS NOT NULL
                    WHERE name = N'IX_CheckIn_MaHV_Open' AND object_id = OBJECT_ID(N'dbo.CheckIn'))
    AND NOT EXISTS (SELECT 1 FROM sys.indexes
                    WHERE name = N'IX_Filtered_CheckIn_MaHV_DangMo' AND object_id = OBJECT_ID(N'dbo.CheckIn'))
-    CREATE UNIQUE INDEX IX_CheckIn_MaHV_Open ON dbo.CheckIn (MaHV) WHERE ThoiGianRa IS NULL;
+    CREATE UNIQUE INDEX IX_CheckIn_MaHV_Open ON dbo.CheckIn (MaHV) WHERE ThoiGianRa IS NULL ON [PRIMARY];
 GO
 
 -- Bước 9: Index DanhGiaHLV phục vụ thống kê đánh giá theo HLV (KB-07) - chỉ khi cột MaHLV tồn tại
@@ -149,26 +149,11 @@ IF OBJECT_ID(N'dbo.LichHenPT_V5Bench', N'U') IS NOT NULL
         WHERE TrangThai = N'Đã hoàn thành';
 GO
 
--- Bước 14: Index SanPham phục vụ lọc sản phẩm theo loại và tên
-IF OBJECT_ID(N'dbo.SanPham', N'U') IS NOT NULL
-   AND NOT EXISTS (
-       SELECT 1 FROM sys.indexes
-       WHERE name = N'IX_SanPham_LoaiSP_TenSP'
-         AND object_id = OBJECT_ID(N'dbo.SanPham')
-   )
-    CREATE INDEX IX_SanPham_LoaiSP_TenSP
-        ON dbo.SanPham (LoaiSP, TenSP)
-        INCLUDE (GiaBan);
-GO
-
--- Bước 15: Index HoaDon phục vụ tra cứu lịch sử hóa đơn theo hội viên
-IF OBJECT_ID(N'dbo.HoaDon', N'U') IS NOT NULL
-   AND NOT EXISTS (
-       SELECT 1 FROM sys.indexes
-       WHERE name = N'IX_HoaDon_MaHV_NgayLap'
-         AND object_id = OBJECT_ID(N'dbo.HoaDon')
-   )
-    CREATE INDEX IX_HoaDon_MaHV_NgayLap
-        ON dbo.HoaDon (MaHV, NgayLap)
-        INCLUDE (MaCN, GiamGia);
+-- Bước 14: Index CheckIn phục vụ lọc theo chi nhánh + thời gian (Chương 3.3.3 [V3])
+IF OBJECT_ID(N'dbo.CheckIn', N'U') IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM sys.indexes
+                   WHERE name = N'IX_CheckIn_MaCN_ThoiGianVao' AND object_id = OBJECT_ID(N'dbo.CheckIn'))
+    CREATE INDEX IX_CheckIn_MaCN_ThoiGianVao
+        ON dbo.CheckIn (MaCN, ThoiGianVao)
+        INCLUDE (MaHV, ThoiGianRa);
 GO
