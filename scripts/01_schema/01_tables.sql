@@ -552,66 +552,6 @@ CREATE TABLE dbo.CheckIn
 );
 GO
 
-/* ============================================================
-   SAN PHAM - Danh muc san pham ban le
-   ============================================================ */
-IF OBJECT_ID(N'dbo.SanPham', N'U') IS NULL
-CREATE TABLE dbo.SanPham
-(
-    MaSP   INT IDENTITY(1,1) NOT NULL,
-    TenSP  NVARCHAR(150) NOT NULL,
-    GiaBan DECIMAL(15,0) NOT NULL,
-    LoaiSP NVARCHAR(30) NOT NULL,
-
-    CONSTRAINT PK_SanPham PRIMARY KEY CLUSTERED (MaSP),
-    CONSTRAINT CK_SanPham_GiaBan CHECK (GiaBan > 0)
-);
-GO
-
-
-/* ============================================================
-   TON KHO - So luong san pham tai tung chi nhanh
-   ============================================================ */
-IF OBJECT_ID(N'dbo.TonKho', N'U') IS NULL
-CREATE TABLE dbo.TonKho
-(
-    MaSP       INT NOT NULL,
-    MaCN       INT NOT NULL,
-    SoLuongTon INT NOT NULL,
-
-    CONSTRAINT PK_TonKho PRIMARY KEY CLUSTERED (MaSP, MaCN),
-
-    CONSTRAINT FK_TonKho_SanPham
-        FOREIGN KEY (MaSP)
-        REFERENCES dbo.SanPham(MaSP),
-
-    CONSTRAINT FK_TonKho_ChiNhanh
-        FOREIGN KEY (MaCN)
-        REFERENCES dbo.ChiNhanh(MaCN),
-
-    CONSTRAINT CK_TonKho_SoLuongTon
-        CHECK (SoLuongTon >= 0)
-);
-GO
-
-
-/* ============================================================
-   CHI TIET HOA DON SAN PHAM - Dong san pham trong hoa don
-   ============================================================ */
-IF OBJECT_ID(N'dbo.ChiTietHoaDonSP', N'U') IS NULL
-CREATE TABLE dbo.ChiTietHoaDonSP
-(
-    MaHD INT NOT NULL,
-    STT  SMALLINT NOT NULL,
-    MaSP INT NOT NULL,
-
-    CONSTRAINT PK_ChiTietHoaDonSP
-        PRIMARY KEY CLUSTERED (MaHD, STT),
-
-    CONSTRAINT FK_ChiTietHoaDonSP_CTHD
-        FOREIGN KEY (MaHD, STT)
-        REFERENCES dbo.ChiTietHoaDon(MaHD, STT),
-
     CONSTRAINT FK_ChiTietHoaDonSP_SanPham
         FOREIGN KEY (MaSP)
         REFERENCES dbo.SanPham(MaSP)
