@@ -1,7 +1,7 @@
 -- OWNER: Thao
 /*********************************************************************************
  * File:      20_procs_sales.sql
- * Loại:      Stored Procedure (1 đối tượng: usp_ThanhToan_HoaDon; nguồn: docs/FitLife_SQL_M2.md mục 3)
+ * Loại:      Stored Procedure (bán hàng, tồn kho, hóa đơn, báo cáo)
  * Schema:    dbo
  * Tác dụng:  Lập hóa đơn bán lẻ / bán gói / hỗn hợp, trừ tồn kho, tạo gói đã mua và ghi điểm trong cùng transaction (KB-02).
  * Input:     @MaNVLap INT, @MaCN INT, @Dong dbo.tvp_DongHoaDon READONLY,
@@ -29,6 +29,7 @@
  *  12. usp_BaoCao_DoanhThu              - Báo cáo doanh thu.
  *  13. usp_ThongKe_SanPhamBanChay       - Thống kê sản phẩm bán chạy.
  *  14. usp_BaoCao_TonKho                - Báo cáo tồn kho.
+ *  15. usp_BaoCao_TyLeLapDay            - Tỷ lệ lấp đầy theo khung giờ (DM-15).
  *
  * NGUYÊN TẮC XỬ LÝ:
  *   - Thanh toán thất bại: không ghi hóa đơn và không trừ tồn kho.
@@ -218,10 +219,10 @@ BEGIN
             -- tại chi nhánh vào ngày lập hóa đơn.
             IF NOT EXISTS (
                 SELECT 1
-                FROM dbo.NhanVien AS nv WITH (UPDLOCK, HOLDLOCK)
+                FROM dbo.NhanVien AS nv WITH (HOLDLOCK)
                 JOIN dbo.LichSuCongTac AS ls WITH (HOLDLOCK)
                     ON ls.MaNV = nv.MaNV
-                JOIN dbo.ChiNhanh AS cn WITH (UPDLOCK, HOLDLOCK)
+                JOIN dbo.ChiNhanh AS cn WITH (HOLDLOCK)
                     ON cn.MaCN = ls.MaCN
                 WHERE nv.MaNV = @MaNVLap
                   AND nv.TrangThai = N'Đang làm'
@@ -435,48 +436,34 @@ GO
 /*********************************************************************************
  * Đối tượng: dbo.usp_Them_SanPham
  * Mục đích: Thêm sản phẩm mới vào danh mục sản phẩm.
- * Input:    @MaSP, @TenSP, @LoaiSP, @GiaBan.
- * Output:   Không có tham số OUTPUT.
+ * Input:    @TenSP, @LoaiSP, @GiaBan.
+ * Output:   @MaSP (mã tự sinh).
  * Bảng:     SanPham.
  * Quy trình:
  *   1. Kiểm tra thông tin đầu vào.
- *   2. Kiểm tra mã sản phẩm đã tồn tại.
- *   3. Thêm sản phẩm vào danh mục.
+ *   2. Thêm sản phẩm vào danh mục.
  *********************************************************************************/
 -- CI-17: Thêm sản phẩm mới
 CREATE OR ALTER PROCEDURE dbo.usp_Them_SanPham
-    @MaSP INT,
-    @TenSP NVARCHAR(100),
-    @LoaiSP NVARCHAR(50),
-    @GiaBan DECIMAL(15,0)
+    @TenSP NVARCHAR(150),
+    @LoaiSP NVARCHAR(30),
+    @GiaBan DECIMAL(15,0),
+    @MaSP INT = NULL OUTPUT
 AS
 BEGIN
     SET NOCOUNT ON;
 
-    -- Bước 1: Kiểm tra thông tin sản phẩm.
-    -- Mã, tên, loại sản phẩm phải được cung cấp; giá bán phải lớn hơn 0.
-    IF @MaSP IS NULL
-       OR NULLIF(LTRIM(RTRIM(@TenSP)), N'') IS NULL
+    -- Bước 1: Kiểm tra thông tin sản phẩm (MaSP do IDENTITY tự sinh).
+    IF NULLIF(LTRIM(RTRIM(@TenSP)), N'') IS NULL
        OR NULLIF(LTRIM(RTRIM(@LoaiSP)), N'') IS NULL
        OR @GiaBan IS NULL OR @GiaBan <= 0
         THROW 50020, N'Thông tin sản phẩm không hợp lệ.', 1;
 
-    -- Bước 2: Kiểm tra mã sản phẩm đã tồn tại.
-    -- Không cho phép thêm sản phẩm trùng mã.
-    IF EXISTS (
-        SELECT 1 FROM dbo.SanPham WHERE MaSP = @MaSP
-    )
-        THROW 50021, N'Mã sản phẩm đã tồn tại.', 1;
+    -- Bước 2: Thêm sản phẩm và trả mã vừa sinh.
+    INSERT INTO dbo.SanPham (TenSP, LoaiSP, GiaBan)
+    VALUES (LTRIM(RTRIM(@TenSP)), LTRIM(RTRIM(@LoaiSP)), @GiaBan);
 
-    -- Bước 3: Thêm sản phẩm mới vào danh mục.
-    -- Chuẩn hóa khoảng trắng ở đầu và cuối tên, loại sản phẩm.
-    INSERT INTO dbo.SanPham (MaSP, TenSP, LoaiSP, GiaBan)
-    VALUES (
-        @MaSP,
-        LTRIM(RTRIM(@TenSP)),
-        LTRIM(RTRIM(@LoaiSP)),
-        @GiaBan
-    );
+    SET @MaSP = CONVERT(INT, SCOPE_IDENTITY());
 END;
 GO
 
@@ -495,8 +482,8 @@ GO
 -- CI-18: Cập nhật thông tin sản phẩm
 CREATE OR ALTER PROCEDURE dbo.usp_CapNhat_SanPham
     @MaSP INT,
-    @TenSP NVARCHAR(100),
-    @LoaiSP NVARCHAR(50),
+    @TenSP NVARCHAR(150),
+    @LoaiSP NVARCHAR(30),
     @GiaBan DECIMAL(15,0)
 AS
 BEGIN
@@ -536,7 +523,7 @@ GO
  *********************************************************************************/
 -- CI-19: Tra cứu danh sách sản phẩm
 CREATE OR ALTER PROCEDURE dbo.usp_TraCuu_DanhSachSanPham
-    @LoaiSP NVARCHAR(50) = NULL
+    @LoaiSP NVARCHAR(30) = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -563,7 +550,7 @@ GO
  *********************************************************************************/
 -- CI-20: Tìm kiếm sản phẩm
 CREATE OR ALTER PROCEDURE dbo.usp_TimKiem_SanPham
-    @TuKhoa NVARCHAR(100)
+    @TuKhoa NVARCHAR(150)
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -771,7 +758,8 @@ CREATE OR ALTER PROCEDURE dbo.usp_TraCuu_HoaDon
     @MaCN INT = NULL,
     @MaHV INT = NULL,
     @TuNgay DATE = NULL,
-    @DenNgay DATE = NULL
+    @DenNgay DATE = NULL,
+    @Top INT = 200
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -785,7 +773,7 @@ BEGIN
 
     -- Bước 2: Lấy thông tin hóa đơn và tính tổng tiền hàng.
     -- OUTER APPLY giúp vẫn hiển thị hóa đơn nếu chưa có dòng chi tiết.
-    SELECT
+    SELECT TOP (ISNULL(@Top, 200))
         hd.MaHD,
         hd.NgayLap,
         hd.MaNVLap,
@@ -923,7 +911,7 @@ BEGIN
 
     -- Bước 2: Kiểm tra cấp độ báo cáo.
     -- Chỉ chấp nhận NGAY, THANG, QUY hoặc NAM.
-    IF @CapDo NOT IN (N'NGAY', N'THANG', N'QUY', N'NAM')
+    IF @CapDo IS NULL OR @CapDo NOT IN (N'NGAY', N'THANG', N'QUY', N'NAM')
         THROW 50020, N'Cấp độ báo cáo không hợp lệ.', 1;
 
     -- Bước 3: Tính doanh thu sau giảm giá của từng hóa đơn.
@@ -1014,7 +1002,7 @@ BEGIN
         THROW 50020, N'Khoảng thời gian không hợp lệ.', 1;
 
     -- Bước 2: Kiểm tra số lượng sản phẩm cần lấy trong TopN.
-    IF @TopN <= 0 OR @TopN > 100
+    IF @TopN IS NULL OR @TopN <= 0 OR @TopN > 100
         THROW 50020, N'TopN phải từ 1 đến 100.', 1;
 
     -- Bước 3: Tổng hợp số lượng bán và doanh thu của từng sản phẩm.
@@ -1088,7 +1076,7 @@ GO
 -- CI-34: Báo cáo tồn kho thực phẩm bổ sung/phụ kiện
 CREATE OR ALTER PROCEDURE dbo.usp_BaoCao_TonKho
     @MaCN INT = NULL,
-    @LoaiSP NVARCHAR(50) = NULL,
+    @LoaiSP NVARCHAR(30) = NULL,
     @ChiHienConTon BIT = 0
 AS
 BEGIN
@@ -1114,7 +1102,7 @@ BEGIN
     WHERE (@MaCN IS NULL OR tk.MaCN = @MaCN)
       AND (@LoaiSP IS NULL OR sp.LoaiSP = @LoaiSP)
       AND (
-            @ChiHienConTon = 0
+            ISNULL(@ChiHienConTon, 0) = 0
             OR tk.SoLuongTon > 0
       )
 
@@ -1123,3 +1111,42 @@ BEGIN
 END;
 GO
 
+
+/*********************************************************************************
+ * Đối tượng: dbo.usp_BaoCao_TyLeLapDay
+ * Mục đích: Tỷ lệ lấp đầy theo chi nhánh và khung giờ (DM-15).
+ * Cách tính: (số lượt check-in trong khung giờ / số ngày của kỳ) / SucChua * 100.
+ *            Đây là tỷ lệ LƯỢT VÀO, không phải số người có mặt đồng thời.
+ *********************************************************************************/
+CREATE OR ALTER PROCEDURE dbo.usp_BaoCao_TyLeLapDay
+    @TuNgay DATE,
+    @DenNgay DATE,
+    @MaCN INT = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF @TuNgay IS NULL OR @DenNgay IS NULL OR @TuNgay > @DenNgay
+        THROW 50020, N'Khoảng thời gian không hợp lệ.', 1;
+
+    DECLARE @SoNgay INT = DATEDIFF(DAY, @TuNgay, @DenNgay) + 1;
+    -- Cận dạng nửa mở trên cột partition để partition elimination hoạt động.
+    DECLARE @Tu DATETIME2(3) = @TuNgay,
+            @Den DATETIME2(3) = DATEADD(DAY, 1, CAST(@DenNgay AS DATETIME2(3)));
+
+    SELECT
+        ci.MaCN,
+        cn.TenCN,
+        DATEPART(HOUR, ci.ThoiGianVao) AS KhungGio,
+        COUNT(*) AS SoLuotVao,
+        CAST(COUNT(*) * 100.0 / @SoNgay / cn.SucChua AS DECIMAL(9,2)) AS TyLeLapDay
+    FROM dbo.CheckIn AS ci
+    JOIN dbo.ChiNhanh AS cn ON cn.MaCN = ci.MaCN
+    WHERE ci.ThoiGianVao >= @Tu
+      AND ci.ThoiGianVao < @Den
+      AND (@MaCN IS NULL OR ci.MaCN = @MaCN)
+    GROUP BY ci.MaCN, cn.TenCN, cn.SucChua, DATEPART(HOUR, ci.ThoiGianVao)
+    ORDER BY ci.MaCN, KhungGio
+    OPTION (RECOMPILE);
+END;
+GO
