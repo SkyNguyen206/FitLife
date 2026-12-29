@@ -28,6 +28,8 @@ Xem `.env.example`. Không commit mật khẩu thật.
 - Router `/api/m2`: hội viên & loyalty (`/api/m2/kiem-tra-quyen-vao-cong`, `/api/m2/lich-su-hang`, `/api/m2/lich-su-diem`). Đăng ký hội viên/mua gói đầu tiên và cộng điểm/xét hạng nằm trong `/api/m4/lap-hoa-don` (`usp_ThanhToan_HoaDon`); hạ hạng do job `usp_Job_HetHanDiem` (00:10).
 - Router `/api/m3`: check-in & lịch PT (`/api/m3/check-in-out`, `/api/m3/dat-lich-pt`, `/api/m3/huy-doi-lich-pt`, `/api/m3/hoan-thanh-danh-gia-pt`, …).
 - Router `/api/m4`: hóa đơn & báo cáo (`/api/m4/danh-muc`, `/api/m4/lap-hoa-don`, `/api/m4/bao-cao-doanh-thu`, `/api/m4/bao-cao-ty-le-lap-day`, `/api/m4/doi-soat-doanh-thu`).
+- `/api/m4/public-catalog` chỉ trả gói dịch vụ và chi nhánh đang hoạt động cho trang giới thiệu.
+- `POST /api/member-portal/lookup` nối cổng hội viên nội bộ với gói đã mua, lịch PT, điểm/hạng, hóa đơn và hồ sơ theo `MaHV`. Đây là demo không đăng nhập; ai biết mã hội viên có thể xem dữ liệu, nên không triển khai route này trên môi trường công khai. Response không chứa CCCD và gửi `Cache-Control: no-store`.
 - Mỗi router có `/api/mX/_info` mô tả phạm vi và đối tượng CSDL đang dùng.
 
 Backend: `server.js`, `db.js`, `routes/`. Frontend: `public/`.

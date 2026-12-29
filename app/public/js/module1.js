@@ -361,7 +361,7 @@ function closeModal() {
   const modal = document.getElementById('imgModal');
   modal.classList.remove('open');
   modal.setAttribute('aria-hidden', 'true');
-  document.getElementById('modalImg').src = '';
+  document.getElementById('modalImg').src = '/plans/plan_baseline.png';
 }
 
 function wire() {
@@ -448,6 +448,31 @@ function wire() {
     'm4-bao-cao-doanh-thu': 'hoa-don-bao-cao',
     'm4-bao-cao-lap-day': 'hoa-don-bao-cao',
   };
+  let tabStageAnimation;
+  const panelEntrances = new WeakMap();
+
+  function setVisible(element, visible) {
+    const wasHidden = element.classList.contains('hidden');
+    if (!visible) {
+      panelEntrances.get(element)?.cancel();
+      panelEntrances.delete(element);
+      element.classList.add('hidden');
+      return;
+    }
+    if (!wasHidden) return;
+
+    element.classList.remove('hidden');
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || !element.animate) return;
+
+    const animation = element.animate(
+      [{ opacity: 0.72, transform: 'translateY(5px)' }, { opacity: 1, transform: 'translateY(0)' }],
+      { duration: 280, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' },
+    );
+    panelEntrances.set(element, animation);
+    animation.onfinish = () => {
+      if (panelEntrances.get(element) === animation) panelEntrances.delete(element);
+    };
+  }
 
   function showGroup(group) {
     const g = group || 'nhan-su';
@@ -456,12 +481,23 @@ function wire() {
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-selected', active ? 'true' : 'false');
     });
-    document.querySelectorAll('[data-home-group-panel]').forEach(p => p.classList.toggle('hidden', p.dataset.homeGroupPanel !== g));
+    document.querySelectorAll('[data-home-group-panel]').forEach(p => setVisible(p, p.dataset.homeGroupPanel === g));
   }
 
   function showTab(tab) {
     const key = TAB_GROUP[tab] ? tab : 'tra-cuu';
     const group = TAB_GROUP[key] || 'nhan-su';
+    const stage = document.getElementById('tabStage');
+    const nextPanel = document.querySelector(`[data-tab-panel="${key}"]`);
+    const currentPanel = stage?.querySelector('[data-tab-panel]:not(.hidden)');
+    let stageStartHeight = stage?.getBoundingClientRect().height;
+    if (tabStageAnimation && currentPanel !== nextPanel) {
+      stageStartHeight = stage.getBoundingClientRect().height;
+      tabStageAnimation.cancel();
+      stage.style.height = `${stageStartHeight}px`;
+      tabStageAnimation = null;
+    }
+
     showGroup(group);
 
     // active state only for cards in visible group
@@ -470,7 +506,26 @@ function wire() {
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-pressed', active ? 'true' : 'false');
     });
-    document.querySelectorAll('[data-tab-panel]').forEach(p => p.classList.toggle('hidden', p.dataset.tabPanel !== key));
+    document.querySelectorAll('[data-tab-panel]').forEach(p => setVisible(p, p.dataset.tabPanel === key));
+
+    if (stage && currentPanel !== nextPanel && !window.matchMedia('(prefers-reduced-motion: reduce)').matches && stage.animate) {
+      const fixedHeight = stage.style.height;
+      stage.style.height = '';
+      const targetHeight = stage.getBoundingClientRect().height;
+      stage.style.height = fixedHeight;
+      const animation = stage.animate(
+        [{ height: `${stageStartHeight}px` }, { height: `${targetHeight}px` }],
+        { duration: 280, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' },
+      );
+      tabStageAnimation = animation;
+      animation.onfinish = () => {
+        if (tabStageAnimation !== animation) return;
+        stage.style.height = '';
+        tabStageAnimation = null;
+      };
+    } else if (stage && !tabStageAnimation) {
+      stage.style.height = '';
+    }
 
     // M1 lazy loads only
     if (key === 'doi-soat' && !showTab._kt06) { showTab._kt06 = true; runKT06('2026-06-01','2026-07-01',6,2026); }
@@ -497,6 +552,18 @@ function wire() {
     else location.hash = next;
   }));
   window.addEventListener('fitlife:home', (e) => showTab(e.detail?.tab || 'tra-cuu'));
-  window.addEventListener('fitlife:refresh', () => loadMetaM1());
+  window.addEventListener('fitlife:refresh', () => {
+    if (document.getElementById('view-home')?.classList.contains('hidden')) return;
+    loadMetaM1();
+    const activeKey = document.querySelector('[data-tab-panel]:not(.hidden)')?.dataset.tabPanel;
+    if (activeKey === 'tra-cuu') {
+      runLookup(document.getElementById('lookupMaNV')?.value, document.getElementById('lookupNgay')?.value);
+    } else if (activeKey === 'hoa-hong-ky') {
+      handleXemKy();
+    } else if (activeKey === 'doi-soat') {
+      const form = document.getElementById('formKT06');
+      if (form) runKT06(form.tu.value, form.den.value, form.thang.value, form.nam.value);
+    }
+  });
   // initial route handled by shell -> fitlife:home
 }

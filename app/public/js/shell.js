@@ -14,6 +14,8 @@ const ENTITY_NAV = [
   { id: 'lich-cong-tac', label: 'Nơi làm việc' },
   { id: 'hoa-hong', label: 'Hoa hồng huấn luyện viên' },
 ];
+const viewEntrances = new WeakMap();
+let activePage = null;
 
 function parseRoute() {
   const hash = (location.hash || '#/trang-chu').replace(/^#/, '');
@@ -28,20 +30,45 @@ function setActiveNav(route) {
     const nav = a.dataset.nav;
     const active = (route.view === 'home' && nav === 'home') || (route.view === 'entity' && nav === route.id);
     a.classList.toggle('active', active);
+    if (active) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
   });
 }
 
+function setVisible(element, visible) {
+  const wasHidden = element.classList.contains('hidden');
+  if (!visible) {
+    viewEntrances.get(element)?.cancel();
+    viewEntrances.delete(element);
+    element.classList.add('hidden');
+    return;
+  }
+  if (!wasHidden) return;
+
+  element.classList.remove('hidden');
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || !element.animate) return;
+
+  const animation = element.animate(
+    [{ opacity: 0.72, transform: 'translateY(5px)' }, { opacity: 1, transform: 'translateY(0)' }],
+    { duration: 280, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' },
+  );
+  viewEntrances.set(element, animation);
+  animation.onfinish = () => {
+    if (viewEntrances.get(element) === animation) viewEntrances.delete(element);
+  };
+}
+
 function showHome(tab) {
-  document.getElementById('view-home').classList.remove('hidden');
-  document.getElementById('view-entity').classList.add('hidden');
+  setVisible(document.getElementById('view-home'), true);
+  setVisible(document.getElementById('view-entity'), false);
   window.dispatchEvent(new CustomEvent('fitlife:home', { detail: { tab } }));
   document.getElementById('pageTitle').textContent = 'Trang chủ';
   document.getElementById('pageDesc').textContent = 'Quản lý các hoạt động hằng ngày của phòng tập.';
 }
 
 function showEntity(id) {
-  document.getElementById('view-home').classList.add('hidden');
-  document.getElementById('view-entity').classList.remove('hidden');
+  setVisible(document.getElementById('view-home'), false);
+  setVisible(document.getElementById('view-entity'), true);
   const item = ENTITY_NAV.find(x => x.id === id);
   const title = item ? item.label : 'Dữ liệu';
   document.getElementById('entityTitle').textContent = title;
@@ -52,6 +79,11 @@ function showEntity(id) {
 
 function applyRoute() {
   const route = parseRoute();
+  const page = route.view === 'entity' ? `entity:${route.id}` : 'home';
+  if (activePage !== page) {
+    window.scrollTo(0, 0);
+    activePage = page;
+  }
   setActiveNav(route);
   if (route.view === 'entity') showEntity(route.id);
   else showHome(route.tab);

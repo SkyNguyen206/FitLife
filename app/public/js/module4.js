@@ -13,6 +13,7 @@ import { api, esc, showMsg, showErr, setBusy, renderTable, formDataObj } from '.
  *  - dbo.usp_DoiSoat_DoanhThu (minh chứng KT-03)
  */
 export function initModule4() {
+  const loadedReports = new Set();
   let meta = { chiNhanh: [], nhanVien: [], sanPham: [], goiDichVu: [] };
 
   function formatVND(value) {
@@ -598,6 +599,31 @@ export function initModule4() {
       }
     } finally {
       setBusy(btn, false);
+    }
+  });
+
+  // Reports are read-only. Load each once when its tab becomes active so the
+  // panel is visibly connected on entry; changes still require a form submit.
+  window.addEventListener('fitlife:home', (event) => {
+    const tab = event.detail?.tab;
+    if (tab === 'm4-bao-cao-doanh-thu' && !loadedReports.has(tab) && dm14Form) {
+      loadedReports.add(tab);
+      dm14Form.requestSubmit();
+    }
+    if (tab === 'm4-bao-cao-lap-day' && !loadedReports.has(tab) && dm15Form) {
+      loadedReports.add(tab);
+      dm15Form.requestSubmit();
+    }
+  });
+  window.addEventListener('fitlife:refresh', () => {
+    if (document.getElementById('view-home')?.classList.contains('hidden')) return;
+    const tab = document.querySelector('[data-tab-panel]:not(.hidden)')?.dataset.tabPanel;
+    if (tab === 'm4-lap-hoa-don') {
+      khoiTaoDanhMuc();
+    } else if (tab === 'm4-bao-cao-doanh-thu') {
+      dm14Form?.requestSubmit();
+    } else if (tab === 'm4-bao-cao-lap-day') {
+      dm15Form?.requestSubmit();
     }
   });
 

@@ -7,30 +7,37 @@
   <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
-  <header class="topbar">
-    <div class="topbar-inner">
-      <a class="brand" href="#/trang-chu" data-nav="home" id="brandLink">FitLife Hub</a>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="Không gian quản trị FitLife">
+      <a class="brand" href="#/trang-chu" data-nav="home" id="brandLink"><span class="brand-mark" aria-hidden="true">F</span><span>FitLife</span></a>
+      <div class="sidebar-branch"><span class="dot warn" aria-hidden="true"></span><span>Hệ thống nhiều chi nhánh<br><strong>FitLife Hub</strong></span></div>
       <nav class="main-nav" aria-label="Điều hướng chính">
+        <span class="nav-label">Vận hành</span>
         <a class="nav-item" href="#/trang-chu" data-nav="home">Trang chủ</a>
+        <span class="nav-label">Hồ sơ và dịch vụ</span>
         <a class="nav-item" href="#/thuc-the/hoi-vien" data-nav="hoi-vien">Hội viên</a>
         <a class="nav-item" href="#/thuc-the/goi-dich-vu" data-nav="goi-dich-vu">Gói dịch vụ</a>
         <a class="nav-item" href="#/thuc-the/hoa-don" data-nav="hoa-don">Hóa đơn</a>
+        <span class="nav-label">Hệ thống</span>
         <a class="nav-item" href="#/thuc-the/chi-nhanh" data-nav="chi-nhanh">Chi nhánh</a>
         <a class="nav-item" href="#/thuc-the/nhan-vien" data-nav="nhan-vien">Nhân viên</a>
         <a class="nav-item" href="#/thuc-the/lich-cong-tac" data-nav="lich-cong-tac">Nơi làm việc</a>
         <a class="nav-item" href="#/thuc-the/hoa-hong" data-nav="hoa-hong">Hoa hồng huấn luyện viên</a>
+        <span class="nav-label">Trải nghiệm</span>
+        <a class="nav-item" href="/site.html">Website FitLife</a>
+        <a class="nav-item" href="/member.html">Cổng hội viên</a>
       </nav>
-      <div class="db-pill" title="Trạng thái kết nối">
-        <span class="dot warn" id="dbDot"></span>
+      <div class="sidebar-status" title="Trạng thái kết nối">
+        <span class="dot warn" id="dbDot" aria-hidden="true"></span>
         <div>
           <div id="dbText">Đang kiểm tra...</div>
           <div class="db-meta" id="dbMeta"></div>
         </div>
       </div>
-    </div>
-  </header>
+    </aside>
 
-  <main class="container">
+  <div class="workspace">
+    <main class="container">
     <!-- HOME VIEW -->
     <section id="view-home">
       <div class="page-head">
@@ -124,6 +131,7 @@
       </div>
 
       <!-- TAB: TRA CUU -->
+      <div id="tabStage">
       <section class="tab-panel" data-tab-panel="tra-cuu">
         <div class="card">
           <div class="card-head">
@@ -586,6 +594,7 @@
           <div id="m4Dm15Result" class="result"></div>
         </div>
       </section>
+      </div>
     <!-- ENTITY VIEW -->
     <section id="view-entity" class="hidden">
       <div class="page-head">
@@ -609,17 +618,19 @@
         <div id="entityPager"></div>
       </div>
     </section>
-  </main>
+    </main>
 
   <div id="imgModal" class="modal" aria-hidden="true">
     <div class="modal-inner">
       <button class="btn ghost modal-close" id="modalClose" type="button">Đóng</button>
-      <img id="modalImg" src="" alt="Sơ đồ xử lý" />
+      <img id="modalImg" src="/plans/plan_baseline.png" alt="Sơ đồ xử lý" />
       <div id="modalCaption" class="muted small" style="margin-top:8px"></div>
     </div>
   </div>
 
-  <footer class="footer">FitLife Hub · Hệ thống quản lý phòng gym</footer>
+    <footer class="footer">FitLife · Hệ thống quản lý phòng gym</footer>
+  </div>
+  </div>
   <script type="module" src="/js/shell.js"></script>
 </body>
 </html>

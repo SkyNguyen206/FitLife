@@ -150,4 +150,17 @@ export function initModule2() {
   }
   document.getElementById('btnM2Dm04PresetCoGoi')?.addEventListener('click', () => dienVaKiemTra(1));
   document.getElementById('btnM2Dm04PresetHetGoi')?.addEventListener('click', () => dienVaKiemTra(8));
+
+  window.addEventListener('fitlife:refresh', () => {
+    if (document.getElementById('view-home')?.classList.contains('hidden')) return;
+    const activeKey = document.querySelector('[data-tab-panel]:not(.hidden)')?.dataset.tabPanel;
+    const formByTab = {
+      'm2-lich-su-hang': 'm2LichSuHangForm',
+      'm2-lich-su-diem': 'm2LichSuDiemForm',
+      'm2-kiem-tra-cong': 'm2Dm04Form',
+    };
+    const formId = formByTab[activeKey];
+    const form = formId ? document.getElementById(formId) : null;
+    if (form && form.elements.maHV?.value) form.requestSubmit();
+  });
 }

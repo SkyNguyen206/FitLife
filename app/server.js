@@ -7,6 +7,7 @@ const module1Routes = require('./routes/module1');
 const module2Routes = require('./routes/module2');
 const module3Routes = require('./routes/module3');
 const module4Routes = require('./routes/module4');
+const memberPortalRoutes = require('./routes/memberPortal');
 const entityRoutes = require('./routes/entities');
 
 const app = express();
@@ -57,6 +58,7 @@ app.use('/api/m1', module1Routes({ getBookingTable: () => BOOKING_TABLE }));
 app.use('/api/m2', module2Routes());
 app.use('/api/m3', module3Routes());
 app.use('/api/m4', module4Routes());
+app.use('/api/member-portal', memberPortalRoutes());
 // Backward-compatible aliases (M1 cũ)
 app.use('/api', module1Routes({ getBookingTable: () => BOOKING_TABLE }));
 app.use('/api/entities', entityRoutes());

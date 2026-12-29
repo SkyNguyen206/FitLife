@@ -120,6 +120,29 @@ module.exports = function module4Routes() {
   // Danh mục dùng cho form M4
   // =====================================================================
 
+  // GET /api/m4/public-catalog
+  // Only fields intended for the public website; no staff or inventory data.
+  router.get('/public-catalog', async (_req, res) => {
+    try {
+      const pool = await getPool();
+      const branches = await pool.request().query(`
+        SELECT MaCN, TenCN, DiaChi, SDT, GioMo, GioDong
+        FROM dbo.ChiNhanh
+        WHERE TrangThai = N'Đang hoạt động'
+        ORDER BY MaCN;
+      `);
+      const packages = await pool.request().query(`
+        SELECT MaGoi, TenGoi, LoaiGoi, ThoiHan, SoBuoiPT, GiaBan
+        FROM dbo.GoiDichVu
+        ORDER BY MaGoi;
+      `);
+      res.set('Cache-Control', 'public, max-age=300');
+      res.json({ ok: true, chiNhanh: branches.recordset, goiDichVu: packages.recordset });
+    } catch (err) {
+      sendErr(res, err);
+    }
+  });
+
   // GET /api/m4/danh-muc?maCN=1
   router.get('/danh-muc', async (req, res) => {
     try {
