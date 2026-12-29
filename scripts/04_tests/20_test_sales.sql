@@ -1,30 +1,18 @@
 -- OWNER: Thao
 /* =====================================================================
    20_test_sales.sql - FitLife Hub / GD2
-   [OWNER: Thao] Kiem chung dbo.usp_ThanhToan_HoaDon
-   (nguon: docs/FitLife_SQL_M2.md muc 3, da dat trong 02_programmability/20_procs_sales.sql).
+   [OWNER: Thao] Kiem thu phan he San pham - Ton kho - Hoa don - Bao cao
+   (cac doi tuong trong 02_programmability/20_procs_sales.sql).
 
-   Pham vi:
-     - S1:  @ThanhToanThanhCong = 0 -> RETURN 0, khong ghi du lieu (OUTPUT giu NULL [CAN XAC NHAN]).
-     - S2..S7: cac validate 50017 / 50018 (dong rong, dong sai, hinh thuc TT sai,
-              mua goi thieuHV, 2 goi cung loai, NV lap sai).
-     - S8:  ban le khach vang lai (tru TonKho, tinh tien, khong tao goi/diem).
-     - S9:  ton kho khong du -> 50006, rollback toan bo.
-     - S10: HV cu mua goi Gym -> tao GoiDaMua, fn_CoGoiHieuLuc = 1.
-     - S11: khach moi mua goi -> tu dong dang ky usp_DangKy_HV + Silver + GoiDaMua.
-     - S12: HV hang Gold (giam 5%) mua SP 100.000 -> GiamGia 5.000, thanh toan 95.000,
-            ghi 1 diem.
-     - S13: SP khong ton tai -> 50017, rollback.
-     - S14: HV cu mua SP < 100.000 -> @SoDiem = 0, COMMIT thanh cong.
-     - HangThanhVien.MaHang la INT IDENTITY(1,1) (khop @Ung INT va @HangMoi INT OUTPUT
-       trong usp_Loyalty_GhiDiem). Ca test tra cuu MaHang theo TenHang.
+     S1-S14 : usp_ThanhToan_HoaDon (thanh toan, validate, ton kho, goi, diem)
+     P1-P7  : them / cap nhat / tra cuu / tim kiem san pham (RB-105, RB-112)
+     T1-T3  : tra cuu, kiem tra, bao cao ton kho
+     H1-H3  : tong tien, tra cuu hoa don, chi tiet hoa don
+     B1-B4  : doanh thu, san pham ban chay, doi soat tong hop, ty le lap day [V3]
 
-   Cach chay:
-     - Chay sau deploy.sql (co seed HangThanhVien/GoiDichVu).
-     - Moi ca mo transaction rieng va ROLLBACK -> khong anh huong seed, chay lai an toan.
-     - Can cac bang ma FitLife_SQL_M2.md gia dinh: SanPham, TonKho, ChiTietHoaDonSP,
-       TienIch, ChiNhanh_TienIch, dbo.tvp_DongHoaDon; NhanVien co TrangThai/ChucVu.
-       Xem ghi chu "Can xac nhan" trong 10_test_membership.sql.
+   Cach chay: sau khi deploy; sqlcmd -C -I -b -f 65001.
+   Du lieu test dung ma am (-9001) va duoc ROLLBACK; rieng S9, S13 commit
+   fixture roi tu xoa. Khong chay dong thoi voi demo hoac do hieu nang.
    ===================================================================== */
 USE FitLifeHub;
 GO
@@ -80,6 +68,35 @@ BEGIN
         WHERE NOT EXISTS (SELECT 1 FROM dbo.ChiNhanh_TienIch AS ct
                           WHERE ct.MaCN = -9001 AND ct.MaTI = t.MaTI);
     END;
+END;
+GO
+
+CREATE PROCEDURE #M2_Cleanup @MaSP INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @HasTrg BIT = CASE WHEN OBJECT_ID(N'dbo.TRG_LichSuCongTac_KhoangCongTac', N'TR') IS NOT NULL THEN 1 ELSE 0 END;
+    BEGIN TRY
+        -- Chỉ xóa dữ liệu của chi nhánh/nhân viên test (mã âm)
+        DELETE ct FROM dbo.ChiTietHoaDonSP ct JOIN dbo.HoaDon h ON h.MaHD = ct.MaHD WHERE h.MaCN = -9001;
+        DELETE ct FROM dbo.ChiTietHoaDon ct JOIN dbo.HoaDon h ON h.MaHD = ct.MaHD WHERE h.MaCN = -9001;
+        DELETE dbo.HoaDon WHERE MaCN = -9001;
+        DELETE dbo.TongHopDoanhThuNgay WHERE MaCN = -9001;
+        DELETE dbo.TonKho WHERE MaCN = -9001 OR MaSP = @MaSP;
+        DELETE dbo.SanPham WHERE MaSP = @MaSP OR TenSP = N'SP Sales Test';
+        IF @HasTrg = 1
+            DISABLE TRIGGER dbo.TRG_LichSuCongTac_KhoangCongTac ON dbo.LichSuCongTac;
+        DELETE dbo.LichSuCongTac WHERE MaNV = -9001;
+        IF @HasTrg = 1
+            ENABLE TRIGGER dbo.TRG_LichSuCongTac_KhoangCongTac ON dbo.LichSuCongTac;
+        DELETE dbo.NhanVien WHERE MaNV = -9001;
+        DELETE dbo.ChiNhanh WHERE MaCN = -9001;
+    END TRY
+    BEGIN CATCH
+        IF @HasTrg = 1
+            ENABLE TRIGGER dbo.TRG_LichSuCongTac_KhoangCongTac ON dbo.LichSuCongTac;
+        THROW;
+    END CATCH;
 END;
 GO
 
@@ -274,6 +291,9 @@ BEGIN TRY
         SET @Err = ERROR_NUMBER();
         IF @Err <> 50018 RAISERROR(N'FAIL: mong 50018, nhan %d.', 16, 1, @Err);
     END CATCH;
+    -- usp_ThanhToan_HoaDon rollback cả transaction ngoài nên phải tạo lại fixture
+    IF @@TRANCOUNT = 0 BEGIN TRAN;
+    EXEC #M2_Prep 1, 100000, 10, @MaSP OUTPUT;
     BEGIN TRY
         EXEC dbo.usp_ThanhToan_HoaDon -9001, -9002, @Dong, N'Tiền mặt', 1, NULL,
              NULL, NULL, NULL, NULL, NULL, NULL, '2026-06-01T00:00:00';
@@ -322,31 +342,31 @@ IF @@TRANCOUNT > 0 ROLLBACK;
    S9) Ton kho khong du -> 50006, rollback ca HoaDon va TonKho
    --------------------------------------------------------------------- */
 PRINT N'== [S9] Ton kho khong du -> 50006 + rollback ==';
-BEGIN TRAN;
 BEGIN TRY
-    EXEC #M2_Prep 1, 100000, 3, @MaSP OUTPUT;
+    -- Không bọc BEGIN TRAN: fixture được commit để kiểm chứng rollback của procedure
+    EXEC #M2_Prep 0, 100000, 3, @MaSP OUTPUT;
     DELETE @Dong;
     INSERT @Dong (STT, MaSP, MaGoi, SoLuong) VALUES (1, @MaSP, NULL, 4);
+    SET @Err = 0;
     BEGIN TRY
         EXEC dbo.usp_ThanhToan_HoaDon -9001, -9001, @Dong, N'Tiền mặt', 1, NULL,
-             NULL, NULL, NULL, NULL, NULL, NULL, '2026-06-01T00:00:00',
-             @MaHD OUTPUT, @Tong OUTPUT, @GG OUTPUT, @TT OUTPUT;
-        RAISERROR(N'FAIL: mong doi 50006.', 16, 1);
+             NULL, NULL, NULL, NULL, NULL, NULL, '2026-06-01T00:00:00';
     END TRY
     BEGIN CATCH
         SET @Err = ERROR_NUMBER();
-        IF @Err <> 50006 RAISERROR(N'FAIL: mong 50006, nhan %d.', 16, 1, @Err);
     END CATCH;
+    IF @Err <> 50006 RAISERROR(N'FAIL: mong 50006, nhan %d.', 16, 1, @Err);
     IF EXISTS (SELECT 1 FROM dbo.HoaDon WHERE MaCN = -9001)
         RAISERROR(N'FAIL: HoaDon phai bi rollback.', 16, 1);
-    IF (SELECT SoLuongTon FROM dbo.TonKho WHERE MaSP = @MaSP AND MaCN = -9001) <> 3
-        RAISERROR(N'FAIL: TonKho phai giuyen 3.', 16, 1);
+    IF NOT EXISTS (SELECT 1 FROM dbo.TonKho WHERE MaSP = @MaSP AND MaCN = -9001 AND SoLuongTon = 3)
+        RAISERROR(N'FAIL: TonKho phai giu nguyen 3.', 16, 1);
     SET @Pass += 1; PRINT N'  PASS: S9';
 END TRY
 BEGIN CATCH
     SET @Fail += 1; PRINT N'  [FAIL] S9: ' + ERROR_MESSAGE();
 END CATCH;
 IF @@TRANCOUNT > 0 ROLLBACK;
+EXEC #M2_Cleanup @MaSP;
 
 /* ---------------------------------------------------------------------
    S10) Hoa vien cu mua goi Gym -> GoiDaMua co NgayHetHan dung, quyen vao cong = 1
@@ -448,32 +468,32 @@ IF @@TRANCOUNT > 0 ROLLBACK;
 /* ---------------------------------------------------------------------
    S13) San pham khong ton tai -> 50017 + rollback
    --------------------------------------------------------------------- */
-PRINT N'== [S13] SP khong ton tai -> 50017 + rollback ==';
-BEGIN TRAN;
+PRINT N'== [S13] SP khong ton tai (dong 2) -> 50017 + rollback ==';
 BEGIN TRY
-    EXEC #M2_Prep 1, 100000, 10, @MaSP OUTPUT;
+    -- Không bọc BEGIN TRAN: fixture được commit để kiểm chứng rollback của procedure
+    EXEC #M2_Prep 0, 100000, 10, @MaSP OUTPUT;
     DELETE @Dong;
-    INSERT @Dong (STT, MaSP, MaGoi, SoLuong) VALUES (1, -99999, NULL, 1);
+    INSERT @Dong (STT, MaSP, MaGoi, SoLuong) VALUES (1, @MaSP, NULL, 1), (2, -99999, NULL, 1);
+    SET @Err = 0;
     BEGIN TRY
         EXEC dbo.usp_ThanhToan_HoaDon -9001, -9001, @Dong, N'Tiền mặt', 1, NULL,
-             NULL, NULL, NULL, NULL, NULL, NULL, '2026-06-01T00:00:00',
-             @MaHD OUTPUT, @Tong OUTPUT, @GG OUTPUT, @TT OUTPUT;
-        RAISERROR(N'FAIL: mong doi 50017.', 16, 1);
+             NULL, NULL, NULL, NULL, NULL, NULL, '2026-06-01T00:00:00';
     END TRY
     BEGIN CATCH
         SET @Err = ERROR_NUMBER();
-        IF @Err <> 50017 RAISERROR(N'FAIL: mong 50017, nhan %d.', 16, 1, @Err);
     END CATCH;
+    IF @Err <> 50017 RAISERROR(N'FAIL: mong 50017, nhan %d.', 16, 1, @Err);
     IF EXISTS (SELECT 1 FROM dbo.HoaDon WHERE MaCN = -9001)
         RAISERROR(N'FAIL: HoaDon phai bi rollback.', 16, 1);
-    IF (SELECT SoLuongTon FROM dbo.TonKho WHERE MaSP = @MaSP AND MaCN = -9001) <> 10
-        RAISERROR(N'FAIL: TonKho phai giuyen 10.', 16, 1);
+    IF NOT EXISTS (SELECT 1 FROM dbo.TonKho WHERE MaSP = @MaSP AND MaCN = -9001 AND SoLuongTon = 10)
+        RAISERROR(N'FAIL: TonKho phai giu nguyen 10.', 16, 1);
     SET @Pass += 1; PRINT N'  PASS: S13';
 END TRY
 BEGIN CATCH
     SET @Fail += 1; PRINT N'  [FAIL] S13: ' + ERROR_MESSAGE();
 END CATCH;
 IF @@TRANCOUNT > 0 ROLLBACK;
+EXEC #M2_Cleanup @MaSP;
 
 /* ---------------------------------------------------------------------
    S14) HV cu mua SP < 100.000 → @SoDiem = 0, xac nhan duong COMMIT thanh cong cua luong co hoi vien.
@@ -504,6 +524,579 @@ BEGIN TRY
 END TRY
 BEGIN CATCH
     SET @Fail += 1; PRINT N'  [FAIL] S14: ' + ERROR_MESSAGE();
+END CATCH;
+IF @@TRANCOUNT > 0 ROLLBACK;
+
+
+/* =====================================================================
+   PHẦN 2: sản phẩm (P), tồn kho (T), hóa đơn (H), báo cáo (B)
+   ===================================================================== */
+DECLARE @SPB INT, @SPMoi INT, @HD1 INT, @HD2 INT, @HV INT, @HV2 INT, @Chuoi NVARCHAR(150);
+DECLARE @DsSP TABLE (MaSP INT, TenSP NVARCHAR(150), LoaiSP NVARCHAR(30), GiaBan DECIMAL(15,0));
+DECLARE @Ton TABLE (MaCN INT, MaSP INT, TenSP NVARCHAR(150), LoaiSP NVARCHAR(30), SoLuongTon INT, GiaBan DECIMAL(15,0));
+DECLARE @Kt TABLE (MaCN INT, MaSP INT, SoLuongTon INT, SoLuongCanBan INT, DuHang INT);
+DECLARE @BcTon TABLE (MaCN INT, MaSP INT, TenSP NVARCHAR(150), LoaiSP NVARCHAR(30), SoLuongTon INT, GiaBan DECIMAL(15,0), GiaTri DECIMAL(38,0));
+DECLARE @TongHD TABLE (MaHD INT, TongTienHang DECIMAL(38,0), GiamGia DECIMAL(15,0), ThanhToan DECIMAL(38,0));
+DECLARE @DsHD TABLE (MaHD INT, NgayLap DATE, MaNVLap INT, MaHV INT, MaCN INT, GiamGia DECIMAL(15,0), HinhThuc NVARCHAR(20), TongTienHang DECIMAL(38,0), ThanhToan DECIMAL(38,0));
+DECLARE @CtHD TABLE (MaHD INT, STT SMALLINT, LoaiDong NVARCHAR(30), MaHang INT, TenHang NVARCHAR(200), SoLuong INT, DonGia DECIMAL(15,0), ThanhTien DECIMAL(38,0), ThoiGianLap DATETIME2(0));
+DECLARE @Dt TABLE (MaCN INT, CapDo NVARCHAR(10), Ky DATE, SoHD INT, DoanhThu DECIMAL(38,0));
+DECLARE @Bc TABLE (MaCN INT, MaSP INT, TenSP NVARCHAR(150), LoaiSP NVARCHAR(30), SoLuong INT, DoanhThu DECIMAL(38,0), Hang BIGINT);
+DECLARE @Ds TABLE (MaCN INT, Ngay DATE, Goc DECIMAL(38,0), TongHop DECIMAL(38,0), SoHDGoc INT, SoHDTongHop INT);
+DECLARE @Ld TABLE (MaCN INT, TenCN NVARCHAR(100), Gio TINYINT, SoHV INT, TyLe DECIMAL(9,2));
+
+PRINT N'== [P1] Them san pham hop le ==';
+BEGIN TRAN;
+BEGIN TRY
+    EXEC dbo.usp_Them_SanPham N'  ZZTEST Binh nuoc  ', N'ZZLoai', 75000, @SPMoi OUTPUT;
+    IF NOT (EXISTS (SELECT 1 FROM dbo.SanPham WHERE MaSP = @SPMoi AND TenSP = N'ZZTEST Binh nuoc' AND LoaiSP = N'ZZLoai' AND GiaBan = 75000))
+        RAISERROR(N'FAIL: san pham khong duoc luu dung (hoac chua cat khoang trang).', 16, 1);
+    SET @Pass += 1; PRINT N'  PASS: P1';
+END TRY
+BEGIN CATCH
+    SET @Fail += 1; PRINT N'  [FAIL] P1: ' + ERROR_MESSAGE();
+END CATCH;
+IF @@TRANCOUNT > 0 ROLLBACK;
+
+PRINT N'== [P2] Them san pham du lieu sai -> 50020 ==';
+BEGIN TRAN;
+BEGIN TRY
+    SET @Err = 0;
+    BEGIN TRY
+        EXEC dbo.usp_Them_SanPham N'   ', N'ZZLoai', 75000, @SPMoi OUTPUT;
+    END TRY
+    BEGIN CATCH
+        SET @Err = ERROR_NUMBER();
+    END CATCH;
+    IF @Err <> 50020 RAISERROR(N'FAIL: mong lỗi 50020, nhận %d.', 16, 1, @Err);
+    SET @Err = 0;
+    BEGIN TRY
+        EXEC dbo.usp_Them_SanPham N'ZZTEST', N'', 75000, @SPMoi OUTPUT;
+    END TRY
+    BEGIN CATCH
+        SET @Err = ERROR_NUMBER();
+    END CATCH;
+    IF @Err <> 50020 RAISERROR(N'FAIL: mong lỗi 50020, nhận %d.', 16, 1, @Err);
+    SET @Err = 0;
+    BEGIN TRY
+        EXEC dbo.usp_Them_SanPham N'ZZTEST', N'ZZLoai', 0, @SPMoi OUTPUT;
+    END TRY
+    BEGIN CATCH
+        SET @Err = ERROR_NUMBER();
+    END CATCH;
+    IF @Err <> 50020 RAISERROR(N'FAIL: mong lỗi 50020, nhận %d.', 16, 1, @Err);
+    SET @Pass += 1; PRINT N'  PASS: P2';
+END TRY
+BEGIN CATCH
+    SET @Fail += 1; PRINT N'  [FAIL] P2: ' + ERROR_MESSAGE();
+END CATCH;
+IF @@TRANCOUNT > 0 ROLLBACK;
+
+PRINT N'== [P3] Cap nhat gia khong lam doi don gia hoa don cu (RB-105) ==';
+BEGIN TRAN;
+BEGIN TRY
+    EXEC #M2_Prep 0, 100000, 10, @MaSP OUTPUT;
+    -- Hai hóa đơn mẫu: 01/06 bán 3 SP A (300.000), 15/06 bán 1 SP B (50.000)
+    INSERT dbo.SanPham (TenSP, GiaBan, LoaiSP) VALUES (N'SP Sales Test B', 50000, N'Test');
+    SET @SPB = SCOPE_IDENTITY();
+    INSERT dbo.TonKho (MaSP, MaCN, SoLuongTon) VALUES (@SPB, -9001, 1);
+    DELETE @Dong;
+    INSERT @Dong (STT, MaSP, MaGoi, SoLuong) VALUES (1, @MaSP, NULL, 3);
+    EXEC dbo.usp_ThanhToan_HoaDon -9001, -9001, @Dong, N'Tiền mặt', 1, NULL,
+         NULL, NULL, NULL, NULL, NULL, NULL, '2026-06-01T09:00:00',
+         @HD1 OUTPUT, @Tong OUTPUT, @GG OUTPUT, @TT OUTPUT;
+    DELETE @Dong;
+    INSERT @Dong (STT, MaSP, MaGoi, SoLuong) VALUES (1, @SPB, NULL, 1);
+    EXEC dbo.usp_ThanhToan_HoaDon -9001, -9001, @Dong, N'VNPay', 1, NULL,
+         NULL, NULL, NULL, NULL, NULL, NULL, '2026-06-15T10:00:00',
+         @HD2 OUTPUT, @Tong OUTPUT, @GG OUTPUT, @TT OUTPUT;
+    EXEC dbo.usp_CapNhat_SanPham @MaSP, N'ZZTEST Doi ten', N'ZZLoai', 120000;
+    IF NOT (EXISTS (SELECT 1 FROM dbo.SanPham WHERE MaSP = @MaSP AND TenSP = N'ZZTEST Doi ten' AND GiaBan = 120000))
+        RAISERROR(N'FAIL: san pham chua duoc cap nhat.', 16, 1);
+    IF NOT (EXISTS (SELECT 1 FROM dbo.ChiTietHoaDon WHERE MaHD = @HD1 AND STT = 1 AND DonGia = 100000))
+        RAISERROR(N'FAIL: don gia hoa don cu bi thay doi.', 16, 1);
+    SET @Pass += 1; PRINT N'  PASS: P3';
+END TRY
+BEGIN CATCH
+    SET @Fail += 1; PRINT N'  [FAIL] P3: ' + ERROR_MESSAGE();
+END CATCH;
+IF @@TRANCOUNT > 0 ROLLBACK;
+
+PRINT N'== [P4] Cap nhat san pham: khong ton tai -> 50022, gia am -> 50020 ==';
+BEGIN TRAN;
+BEGIN TRY
+    EXEC #M2_Prep 0, 100000, 10, @MaSP OUTPUT;
+    SET @Err = 0;
+    BEGIN TRY
+        EXEC dbo.usp_CapNhat_SanPham -99999, N'ZZTEST', N'ZZLoai', 1000;
+    END TRY
+    BEGIN CATCH
+        SET @Err = ERROR_NUMBER();
+    END CATCH;
+    IF @Err <> 50022 RAISERROR(N'FAIL: mong lỗi 50022, nhận %d.', 16, 1, @Err);
+    SET @Err = 0;
+    BEGIN TRY
+        EXEC dbo.usp_CapNhat_SanPham @MaSP, N'ZZTEST', N'ZZLoai', -1;
+    END TRY
+    BEGIN CATCH
+        SET @Err = ERROR_NUMBER();
+    END CATCH;
+    IF @Err <> 50020 RAISERROR(N'FAIL: mong lỗi 50020, nhận %d.', 16, 1, @Err);
+    SET @Pass += 1; PRINT N'  PASS: P4';
+END TRY
+BEGIN CATCH
+    SET @Fail += 1; PRINT N'  [FAIL] P4: ' + ERROR_MESSAGE();
+END CATCH;
+IF @@TRANCOUNT > 0 ROLLBACK;
+
+PRINT N'== [P5] Tra cuu danh sach va tim kiem san pham ==';
+BEGIN TRAN;
+BEGIN TRY
+    EXEC dbo.usp_Them_SanPham N'ZZTEST Khan tap', N'ZZLoai', 30000, @SPMoi OUTPUT;
+    DELETE @DsSP;
+    INSERT @DsSP EXEC dbo.usp_TraCuu_DanhSachSanPham N'ZZLoai';
+    IF NOT ((SELECT COUNT(*) FROM @DsSP) = 1 AND EXISTS (SELECT 1 FROM @DsSP WHERE MaSP = @SPMoi))
+        RAISERROR(N'FAIL: loc theo loai san pham sai.', 16, 1);
+    DELETE @DsSP;
+    INSERT @DsSP EXEC dbo.usp_TimKiem_SanPham N'ZZTEST Khan';
+    IF NOT (EXISTS (SELECT 1 FROM @DsSP WHERE MaSP = @SPMoi))
+        RAISERROR(N'FAIL: tim theo ten khong ra.', 16, 1);
+    SET @Chuoi = CONVERT(NVARCHAR(20), @SPMoi);
+    DELETE @DsSP;
+    INSERT @DsSP EXEC dbo.usp_TimKiem_SanPham @Chuoi;
+    IF NOT (EXISTS (SELECT 1 FROM @DsSP WHERE MaSP = @SPMoi))
+        RAISERROR(N'FAIL: tim theo ma khong ra.', 16, 1);
+    SET @Err = 0;
+    BEGIN TRY
+        EXEC dbo.usp_TimKiem_SanPham N'   ';
+    END TRY
+    BEGIN CATCH
+        SET @Err = ERROR_NUMBER();
+    END CATCH;
+    IF @Err <> 50020 RAISERROR(N'FAIL: mong lỗi 50020, nhận %d.', 16, 1, @Err);
+    SET @Pass += 1; PRINT N'  PASS: P5';
+END TRY
+BEGIN CATCH
+    SET @Fail += 1; PRINT N'  [FAIL] P5: ' + ERROR_MESSAGE();
+END CATCH;
+IF @@TRANCOUNT > 0 ROLLBACK;
+
+PRINT N'== [P6] Tra cuu gia ban (co / khong ton tai) ==';
+BEGIN TRAN;
+BEGIN TRY
+    EXEC #M2_Prep 0, 100000, 10, @MaSP OUTPUT;
+    DELETE @DsSP;
+    INSERT @DsSP EXEC dbo.usp_TraCuu_GiaBanSanPham @MaSP;
+    IF NOT (EXISTS (SELECT 1 FROM @DsSP WHERE MaSP = @MaSP AND GiaBan = 100000))
+        RAISERROR(N'FAIL: gia ban tra ve sai.', 16, 1);
+    SET @Err = 0;
+    BEGIN TRY
+        EXEC dbo.usp_TraCuu_GiaBanSanPham -99999;
+    END TRY
+    BEGIN CATCH
+        SET @Err = ERROR_NUMBER();
+    END CATCH;
+    IF @Err <> 50022 RAISERROR(N'FAIL: mong lỗi 50022, nhận %d.', 16, 1, @Err);
+    SET @Pass += 1; PRINT N'  PASS: P6';
+END TRY
+BEGIN CATCH
+    SET @Fail += 1; PRINT N'  [FAIL] P6: ' + ERROR_MESSAGE();
+END CATCH;
+IF @@TRANCOUNT > 0 ROLLBACK;
+
+PRINT N'== [P7] Khong xoa duoc san pham da phat sinh giao dich (RB-112) ==';
+BEGIN TRAN;
+BEGIN TRY
+    EXEC #M2_Prep 0, 100000, 10, @MaSP OUTPUT;
+    -- Hai hóa đơn mẫu: 01/06 bán 3 SP A (300.000), 15/06 bán 1 SP B (50.000)
+    INSERT dbo.SanPham (TenSP, GiaBan, LoaiSP) VALUES (N'SP Sales Test B', 50000, N'Test');
+    SET @SPB = SCOPE_IDENTITY();
+    INSERT dbo.TonKho (MaSP, MaCN, SoLuongTon) VALUES (@SPB, -9001, 1);
+    DELETE @Dong;
+    INSERT @Dong (STT, MaSP, MaGoi, SoLuong) VALUES (1, @MaSP, NULL, 3);
+    EXEC dbo.usp_ThanhToan_HoaDon -9001, -9001, @Dong, N'Tiền mặt', 1, NULL,
+         NULL, NULL, NULL, NULL, NULL, NULL, '2026-06-01T09:00:00',
+         @HD1 OUTPUT, @Tong OUTPUT, @GG OUTPUT, @TT OUTPUT;
+    DELETE @Dong;
+    INSERT @Dong (STT, MaSP, MaGoi, SoLuong) VALUES (1, @SPB, NULL, 1);
+    EXEC dbo.usp_ThanhToan_HoaDon -9001, -9001, @Dong, N'VNPay', 1, NULL,
+         NULL, NULL, NULL, NULL, NULL, NULL, '2026-06-15T10:00:00',
+         @HD2 OUTPUT, @Tong OUTPUT, @GG OUTPUT, @TT OUTPUT;
+    DELETE dbo.TonKho WHERE MaSP = @MaSP;
+    SET @Err = 0;
+    BEGIN TRY
+        DELETE dbo.SanPham WHERE MaSP = @MaSP;
+    END TRY
+    BEGIN CATCH
+        SET @Err = ERROR_NUMBER();
+    END CATCH;
+    IF @Err <> 547 RAISERROR(N'FAIL: mong lỗi 547, nhận %d.', 16, 1, @Err);
+    SET @Pass += 1; PRINT N'  PASS: P7';
+END TRY
+BEGIN CATCH
+    SET @Fail += 1; PRINT N'  [FAIL] P7: ' + ERROR_MESSAGE();
+END CATCH;
+IF @@TRANCOUNT > 0 ROLLBACK;
+
+PRINT N'== [T1] Tra cuu ton kho theo chi nhanh va san pham ==';
+BEGIN TRAN;
+BEGIN TRY
+    EXEC #M2_Prep 0, 100000, 10, @MaSP OUTPUT;
+    DELETE @Ton;
+    INSERT @Ton EXEC dbo.usp_TraCuu_TonKho -9001, @MaSP;
+    IF NOT ((SELECT COUNT(*) FROM @Ton) = 1 AND EXISTS (SELECT 1 FROM @Ton WHERE MaSP = @MaSP AND SoLuongTon = 10))
+        RAISERROR(N'FAIL: ton kho tra ve sai.', 16, 1);
+    SET @Pass += 1; PRINT N'  PASS: T1';
+END TRY
+BEGIN CATCH
+    SET @Fail += 1; PRINT N'  [FAIL] T1: ' + ERROR_MESSAGE();
+END CATCH;
+IF @@TRANCOUNT > 0 ROLLBACK;
+
+PRINT N'== [T2] Kiem tra du hang / thieu hang / du lieu sai ==';
+BEGIN TRAN;
+BEGIN TRY
+    EXEC #M2_Prep 0, 100000, 10, @MaSP OUTPUT;
+    DELETE @Kt;
+    INSERT @Kt EXEC dbo.usp_KiemTra_TonKho -9001, @MaSP, 10;
+    IF NOT (EXISTS (SELECT 1 FROM @Kt WHERE DuHang = 1))
+        RAISERROR(N'FAIL: ton 10 can 10 phai du hang.', 16, 1);
+    DELETE @Kt;
+    INSERT @Kt EXEC dbo.usp_KiemTra_TonKho -9001, @MaSP, 11;
+    IF NOT (EXISTS (SELECT 1 FROM @Kt WHERE DuHang = 0))
+        RAISERROR(N'FAIL: ton 10 can 11 phai thieu hang.', 16, 1);
+    SET @Err = 0;
+    BEGIN TRY
+        EXEC dbo.usp_KiemTra_TonKho -9001, @MaSP, 0;
+    END TRY
+    BEGIN CATCH
+        SET @Err = ERROR_NUMBER();
+    END CATCH;
+    IF @Err <> 50020 RAISERROR(N'FAIL: mong lỗi 50020, nhận %d.', 16, 1, @Err);
+    SET @Err = 0;
+    BEGIN TRY
+        EXEC dbo.usp_KiemTra_TonKho -9001, -99999, 1;
+    END TRY
+    BEGIN CATCH
+        SET @Err = ERROR_NUMBER();
+    END CATCH;
+    IF @Err <> 50006 RAISERROR(N'FAIL: mong lỗi 50006, nhận %d.', 16, 1, @Err);
+    SET @Pass += 1; PRINT N'  PASS: T2';
+END TRY
+BEGIN CATCH
+    SET @Fail += 1; PRINT N'  [FAIL] T2: ' + ERROR_MESSAGE();
+END CATCH;
+IF @@TRANCOUNT > 0 ROLLBACK;
+
+PRINT N'== [T3] Bao cao ton kho: gia tri ton va loc hang con ton ==';
+BEGIN TRAN;
+BEGIN TRY
+    EXEC #M2_Prep 0, 100000, 10, @MaSP OUTPUT;
+    -- Hai hóa đơn mẫu: 01/06 bán 3 SP A (300.000), 15/06 bán 1 SP B (50.000)
+    INSERT dbo.SanPham (TenSP, GiaBan, LoaiSP) VALUES (N'SP Sales Test B', 50000, N'Test');
+    SET @SPB = SCOPE_IDENTITY();
+    INSERT dbo.TonKho (MaSP, MaCN, SoLuongTon) VALUES (@SPB, -9001, 1);
+    DELETE @Dong;
+    INSERT @Dong (STT, MaSP, MaGoi, SoLuong) VALUES (1, @MaSP, NULL, 3);
+    EXEC dbo.usp_ThanhToan_HoaDon -9001, -9001, @Dong, N'Tiền mặt', 1, NULL,
+         NULL, NULL, NULL, NULL, NULL, NULL, '2026-06-01T09:00:00',
+         @HD1 OUTPUT, @Tong OUTPUT, @GG OUTPUT, @TT OUTPUT;
+    DELETE @Dong;
+    INSERT @Dong (STT, MaSP, MaGoi, SoLuong) VALUES (1, @SPB, NULL, 1);
+    EXEC dbo.usp_ThanhToan_HoaDon -9001, -9001, @Dong, N'VNPay', 1, NULL,
+         NULL, NULL, NULL, NULL, NULL, NULL, '2026-06-15T10:00:00',
+         @HD2 OUTPUT, @Tong OUTPUT, @GG OUTPUT, @TT OUTPUT;
+    -- Sau 2 hóa đơn mẫu: A còn 7, B còn 0
+    DELETE @BcTon;
+    INSERT @BcTon EXEC dbo.usp_BaoCao_TonKho -9001, N'Test', 0;
+    IF NOT ((SELECT COUNT(*) FROM @BcTon) = 2 AND EXISTS (SELECT 1 FROM @BcTon WHERE MaSP = @MaSP AND SoLuongTon = 7 AND GiaTri = 700000))
+        RAISERROR(N'FAIL: bao cao ton kho sai.', 16, 1);
+    DELETE @BcTon;
+    INSERT @BcTon EXEC dbo.usp_BaoCao_TonKho -9001, N'Test', 1;
+    IF NOT ((SELECT COUNT(*) FROM @BcTon) = 1 AND NOT EXISTS (SELECT 1 FROM @BcTon WHERE MaSP = @SPB))
+        RAISERROR(N'FAIL: @ChiHienConTon = 1 phai an san pham het hang.', 16, 1);
+    SET @Pass += 1; PRINT N'  PASS: T3';
+END TRY
+BEGIN CATCH
+    SET @Fail += 1; PRINT N'  [FAIL] T3: ' + ERROR_MESSAGE();
+END CATCH;
+IF @@TRANCOUNT > 0 ROLLBACK;
+
+PRINT N'== [H1] Tinh tong tien hoa don ==';
+BEGIN TRAN;
+BEGIN TRY
+    EXEC #M2_Prep 0, 100000, 10, @MaSP OUTPUT;
+    -- Hai hóa đơn mẫu: 01/06 bán 3 SP A (300.000), 15/06 bán 1 SP B (50.000)
+    INSERT dbo.SanPham (TenSP, GiaBan, LoaiSP) VALUES (N'SP Sales Test B', 50000, N'Test');
+    SET @SPB = SCOPE_IDENTITY();
+    INSERT dbo.TonKho (MaSP, MaCN, SoLuongTon) VALUES (@SPB, -9001, 1);
+    DELETE @Dong;
+    INSERT @Dong (STT, MaSP, MaGoi, SoLuong) VALUES (1, @MaSP, NULL, 3);
+    EXEC dbo.usp_ThanhToan_HoaDon -9001, -9001, @Dong, N'Tiền mặt', 1, NULL,
+         NULL, NULL, NULL, NULL, NULL, NULL, '2026-06-01T09:00:00',
+         @HD1 OUTPUT, @Tong OUTPUT, @GG OUTPUT, @TT OUTPUT;
+    DELETE @Dong;
+    INSERT @Dong (STT, MaSP, MaGoi, SoLuong) VALUES (1, @SPB, NULL, 1);
+    EXEC dbo.usp_ThanhToan_HoaDon -9001, -9001, @Dong, N'VNPay', 1, NULL,
+         NULL, NULL, NULL, NULL, NULL, NULL, '2026-06-15T10:00:00',
+         @HD2 OUTPUT, @Tong OUTPUT, @GG OUTPUT, @TT OUTPUT;
+    DELETE @TongHD;
+    INSERT @TongHD EXEC dbo.usp_TinhTongTienHoaDon @HD1;
+    IF NOT (EXISTS (SELECT 1 FROM @TongHD WHERE MaHD = @HD1 AND TongTienHang = 300000 AND GiamGia = 0 AND ThanhToan = 300000))
+        RAISERROR(N'FAIL: tong tien hoa don sai.', 16, 1);
+    SET @Err = 0;
+    BEGIN TRY
+        EXEC dbo.usp_TinhTongTienHoaDon -99999;
+    END TRY
+    BEGIN CATCH
+        SET @Err = ERROR_NUMBER();
+    END CATCH;
+    IF @Err <> 50022 RAISERROR(N'FAIL: mong lỗi 50022, nhận %d.', 16, 1, @Err);
+    SET @Pass += 1; PRINT N'  PASS: H1';
+END TRY
+BEGIN CATCH
+    SET @Fail += 1; PRINT N'  [FAIL] H1: ' + ERROR_MESSAGE();
+END CATCH;
+IF @@TRANCOUNT > 0 ROLLBACK;
+
+PRINT N'== [H2] Tra cuu hoa don theo chi nhanh va khoang ngay ==';
+BEGIN TRAN;
+BEGIN TRY
+    EXEC #M2_Prep 0, 100000, 10, @MaSP OUTPUT;
+    -- Hai hóa đơn mẫu: 01/06 bán 3 SP A (300.000), 15/06 bán 1 SP B (50.000)
+    INSERT dbo.SanPham (TenSP, GiaBan, LoaiSP) VALUES (N'SP Sales Test B', 50000, N'Test');
+    SET @SPB = SCOPE_IDENTITY();
+    INSERT dbo.TonKho (MaSP, MaCN, SoLuongTon) VALUES (@SPB, -9001, 1);
+    DELETE @Dong;
+    INSERT @Dong (STT, MaSP, MaGoi, SoLuong) VALUES (1, @MaSP, NULL, 3);
+    EXEC dbo.usp_ThanhToan_HoaDon -9001, -9001, @Dong, N'Tiền mặt', 1, NULL,
+         NULL, NULL, NULL, NULL, NULL, NULL, '2026-06-01T09:00:00',
+         @HD1 OUTPUT, @Tong OUTPUT, @GG OUTPUT, @TT OUTPUT;
+    DELETE @Dong;
+    INSERT @Dong (STT, MaSP, MaGoi, SoLuong) VALUES (1, @SPB, NULL, 1);
+    EXEC dbo.usp_ThanhToan_HoaDon -9001, -9001, @Dong, N'VNPay', 1, NULL,
+         NULL, NULL, NULL, NULL, NULL, NULL, '2026-06-15T10:00:00',
+         @HD2 OUTPUT, @Tong OUTPUT, @GG OUTPUT, @TT OUTPUT;
+    DELETE @DsHD;
+    INSERT @DsHD EXEC dbo.usp_TraCuu_HoaDon @MaCN = -9001;
+    IF NOT ((SELECT COUNT(*) FROM @DsHD) = 2)
+        RAISERROR(N'FAIL: phai co 2 hoa don cua chi nhanh test.', 16, 1);
+    DELETE @DsHD;
+    INSERT @DsHD EXEC dbo.usp_TraCuu_HoaDon @MaCN = -9001, @TuNgay = '2026-06-15', @DenNgay = '2026-06-15';
+    IF NOT ((SELECT COUNT(*) FROM @DsHD) = 1 AND EXISTS (SELECT 1 FROM @DsHD WHERE MaHD = @HD2 AND TongTienHang = 50000))
+        RAISERROR(N'FAIL: loc theo ngay sai.', 16, 1);
+    SET @Err = 0;
+    BEGIN TRY
+        EXEC dbo.usp_TraCuu_HoaDon @TuNgay = '2026-06-30', @DenNgay = '2026-06-01';
+    END TRY
+    BEGIN CATCH
+        SET @Err = ERROR_NUMBER();
+    END CATCH;
+    IF @Err <> 50020 RAISERROR(N'FAIL: mong lỗi 50020, nhận %d.', 16, 1, @Err);
+    SET @Pass += 1; PRINT N'  PASS: H2';
+END TRY
+BEGIN CATCH
+    SET @Fail += 1; PRINT N'  [FAIL] H2: ' + ERROR_MESSAGE();
+END CATCH;
+IF @@TRANCOUNT > 0 ROLLBACK;
+
+PRINT N'== [H3] Chi tiet hoa don hon hop (san pham + goi dich vu) ==';
+BEGIN TRAN;
+BEGIN TRY
+    EXEC #M2_Prep 0, 100000, 10, @MaSP OUTPUT;
+    INSERT dbo.HoiVien (HoTenHV, GioiTinh, NgaySinh, CCCD, SDTHV, NgayDangKy, DiemTichLuy)
+    VALUES (N'HV H3', N'Nam', '1990-01-01', '000000002203', '0900002203', '2020-01-01', 0);
+    SET @HV = SCOPE_IDENTITY();
+    INSERT dbo.LichSuHang (MaHV, ThoiDiemHieuLuc, MaHang) VALUES (@HV, '2020-01-01T00:00:00', @HangSIL);
+    -- Cần tiện ích phù hợp với gói Gym tại chi nhánh test
+    EXEC #M2_Prep 1, 100000, 10, @SPMoi OUTPUT;
+    DELETE @Dong;
+    INSERT @Dong (STT, MaSP, MaGoi, SoLuong) VALUES (1, @MaSP, NULL, 1), (2, NULL, @GoiGym, 1);
+    EXEC dbo.usp_ThanhToan_HoaDon -9001, -9001, @Dong, N'Thẻ', 1, @HV,
+         NULL, NULL, NULL, NULL, NULL, NULL, '2026-06-02T00:00:00',
+         @MaHD OUTPUT, @Tong OUTPUT, @GG OUTPUT, @TT OUTPUT;
+    DELETE @CtHD;
+    INSERT @CtHD EXEC dbo.usp_TraCuu_ChiTietHoaDon @MaHD;
+    IF NOT ((SELECT COUNT(*) FROM @CtHD) = 2 AND (SELECT SUM(ThanhTien) FROM @CtHD) = @Tong)
+        RAISERROR(N'FAIL: so dong hoac tong thanh tien sai.', 16, 1);
+    IF NOT (EXISTS (SELECT 1 FROM @CtHD WHERE STT = 1 AND MaHang = @MaSP) AND EXISTS (SELECT 1 FROM @CtHD WHERE STT = 2 AND MaHang = @GoiGym))
+        RAISERROR(N'FAIL: phan loai dong san pham/goi sai.', 16, 1);
+    SET @Err = 0;
+    BEGIN TRY
+        EXEC dbo.usp_TraCuu_ChiTietHoaDon -99999;
+    END TRY
+    BEGIN CATCH
+        SET @Err = ERROR_NUMBER();
+    END CATCH;
+    IF @Err <> 50022 RAISERROR(N'FAIL: mong lỗi 50022, nhận %d.', 16, 1, @Err);
+    SET @Pass += 1; PRINT N'  PASS: H3';
+END TRY
+BEGIN CATCH
+    SET @Fail += 1; PRINT N'  [FAIL] H3: ' + ERROR_MESSAGE();
+END CATCH;
+IF @@TRANCOUNT > 0 ROLLBACK;
+
+PRINT N'== [B1] Bao cao doanh thu theo ngay / thang / quy / nam ==';
+BEGIN TRAN;
+BEGIN TRY
+    EXEC #M2_Prep 0, 100000, 10, @MaSP OUTPUT;
+    -- Hai hóa đơn mẫu: 01/06 bán 3 SP A (300.000), 15/06 bán 1 SP B (50.000)
+    INSERT dbo.SanPham (TenSP, GiaBan, LoaiSP) VALUES (N'SP Sales Test B', 50000, N'Test');
+    SET @SPB = SCOPE_IDENTITY();
+    INSERT dbo.TonKho (MaSP, MaCN, SoLuongTon) VALUES (@SPB, -9001, 1);
+    DELETE @Dong;
+    INSERT @Dong (STT, MaSP, MaGoi, SoLuong) VALUES (1, @MaSP, NULL, 3);
+    EXEC dbo.usp_ThanhToan_HoaDon -9001, -9001, @Dong, N'Tiền mặt', 1, NULL,
+         NULL, NULL, NULL, NULL, NULL, NULL, '2026-06-01T09:00:00',
+         @HD1 OUTPUT, @Tong OUTPUT, @GG OUTPUT, @TT OUTPUT;
+    DELETE @Dong;
+    INSERT @Dong (STT, MaSP, MaGoi, SoLuong) VALUES (1, @SPB, NULL, 1);
+    EXEC dbo.usp_ThanhToan_HoaDon -9001, -9001, @Dong, N'VNPay', 1, NULL,
+         NULL, NULL, NULL, NULL, NULL, NULL, '2026-06-15T10:00:00',
+         @HD2 OUTPUT, @Tong OUTPUT, @GG OUTPUT, @TT OUTPUT;
+    DELETE @Dt;
+    INSERT @Dt EXEC dbo.usp_BaoCao_DoanhThu '2026-06-01', '2026-06-30', N'NGAY', -9001;
+    IF NOT ((SELECT COUNT(*) FROM @Dt) = 2 AND EXISTS (SELECT 1 FROM @Dt WHERE Ky = '2026-06-01' AND SoHD = 1 AND DoanhThu = 300000))
+        RAISERROR(N'FAIL: doanh thu theo ngay sai.', 16, 1);
+    DELETE @Dt;
+    INSERT @Dt EXEC dbo.usp_BaoCao_DoanhThu '2026-06-01', '2026-06-30', N'THANG', -9001;
+    IF NOT ((SELECT COUNT(*) FROM @Dt) = 1 AND EXISTS (SELECT 1 FROM @Dt WHERE Ky = '2026-06-01' AND SoHD = 2 AND DoanhThu = 350000))
+        RAISERROR(N'FAIL: doanh thu cap THANG sai.', 16, 1);
+    DELETE @Dt;
+    INSERT @Dt EXEC dbo.usp_BaoCao_DoanhThu '2026-06-01', '2026-06-30', N'QUY', -9001;
+    IF NOT ((SELECT COUNT(*) FROM @Dt) = 1 AND EXISTS (SELECT 1 FROM @Dt WHERE Ky = '2026-04-01' AND SoHD = 2 AND DoanhThu = 350000))
+        RAISERROR(N'FAIL: doanh thu cap QUY sai.', 16, 1);
+    DELETE @Dt;
+    INSERT @Dt EXEC dbo.usp_BaoCao_DoanhThu '2026-06-01', '2026-06-30', N'NAM', -9001;
+    IF NOT ((SELECT COUNT(*) FROM @Dt) = 1 AND EXISTS (SELECT 1 FROM @Dt WHERE Ky = '2026-01-01' AND SoHD = 2 AND DoanhThu = 350000))
+        RAISERROR(N'FAIL: doanh thu cap NAM sai.', 16, 1);
+    SET @Err = 0;
+    BEGIN TRY
+        EXEC dbo.usp_BaoCao_DoanhThu '2026-06-01', '2026-06-30', N'TUAN', -9001;
+    END TRY
+    BEGIN CATCH
+        SET @Err = ERROR_NUMBER();
+    END CATCH;
+    IF @Err <> 50020 RAISERROR(N'FAIL: mong lỗi 50020, nhận %d.', 16, 1, @Err);
+    SET @Pass += 1; PRINT N'  PASS: B1';
+END TRY
+BEGIN CATCH
+    SET @Fail += 1; PRINT N'  [FAIL] B1: ' + ERROR_MESSAGE();
+END CATCH;
+IF @@TRANCOUNT > 0 ROLLBACK;
+
+PRINT N'== [B2] Thong ke san pham ban chay ==';
+BEGIN TRAN;
+BEGIN TRY
+    EXEC #M2_Prep 0, 100000, 10, @MaSP OUTPUT;
+    -- Hai hóa đơn mẫu: 01/06 bán 3 SP A (300.000), 15/06 bán 1 SP B (50.000)
+    INSERT dbo.SanPham (TenSP, GiaBan, LoaiSP) VALUES (N'SP Sales Test B', 50000, N'Test');
+    SET @SPB = SCOPE_IDENTITY();
+    INSERT dbo.TonKho (MaSP, MaCN, SoLuongTon) VALUES (@SPB, -9001, 1);
+    DELETE @Dong;
+    INSERT @Dong (STT, MaSP, MaGoi, SoLuong) VALUES (1, @MaSP, NULL, 3);
+    EXEC dbo.usp_ThanhToan_HoaDon -9001, -9001, @Dong, N'Tiền mặt', 1, NULL,
+         NULL, NULL, NULL, NULL, NULL, NULL, '2026-06-01T09:00:00',
+         @HD1 OUTPUT, @Tong OUTPUT, @GG OUTPUT, @TT OUTPUT;
+    DELETE @Dong;
+    INSERT @Dong (STT, MaSP, MaGoi, SoLuong) VALUES (1, @SPB, NULL, 1);
+    EXEC dbo.usp_ThanhToan_HoaDon -9001, -9001, @Dong, N'VNPay', 1, NULL,
+         NULL, NULL, NULL, NULL, NULL, NULL, '2026-06-15T10:00:00',
+         @HD2 OUTPUT, @Tong OUTPUT, @GG OUTPUT, @TT OUTPUT;
+    DELETE @Bc;
+    INSERT @Bc EXEC dbo.usp_ThongKe_SanPhamBanChay '2026-06-01', '2026-06-30', -9001, 10;
+    IF NOT ((SELECT COUNT(*) FROM @Bc) = 2 AND EXISTS (SELECT 1 FROM @Bc WHERE MaSP = @MaSP AND SoLuong = 3 AND DoanhThu = 300000 AND Hang = 1))
+        RAISERROR(N'FAIL: xep hang ban chay sai.', 16, 1);
+    DELETE @Bc;
+    INSERT @Bc EXEC dbo.usp_ThongKe_SanPhamBanChay '2026-06-01', '2026-06-30', -9001, 1;
+    IF NOT ((SELECT COUNT(*) FROM @Bc) = 1 AND EXISTS (SELECT 1 FROM @Bc WHERE MaSP = @MaSP))
+        RAISERROR(N'FAIL: @TopN = 1 sai.', 16, 1);
+    SET @Err = 0;
+    BEGIN TRY
+        EXEC dbo.usp_ThongKe_SanPhamBanChay '2026-06-01', '2026-06-30', -9001, 0;
+    END TRY
+    BEGIN CATCH
+        SET @Err = ERROR_NUMBER();
+    END CATCH;
+    IF @Err <> 50020 RAISERROR(N'FAIL: mong lỗi 50020, nhận %d.', 16, 1, @Err);
+    SET @Pass += 1; PRINT N'  PASS: B2';
+END TRY
+BEGIN CATCH
+    SET @Fail += 1; PRINT N'  [FAIL] B2: ' + ERROR_MESSAGE();
+END CATCH;
+IF @@TRANCOUNT > 0 ROLLBACK;
+
+PRINT N'== [B3] Doi soat va nap lai bang tong hop doanh thu [V3] ==';
+BEGIN TRAN;
+BEGIN TRY
+    EXEC #M2_Prep 0, 100000, 10, @MaSP OUTPUT;
+    -- Hai hóa đơn mẫu: 01/06 bán 3 SP A (300.000), 15/06 bán 1 SP B (50.000)
+    INSERT dbo.SanPham (TenSP, GiaBan, LoaiSP) VALUES (N'SP Sales Test B', 50000, N'Test');
+    SET @SPB = SCOPE_IDENTITY();
+    INSERT dbo.TonKho (MaSP, MaCN, SoLuongTon) VALUES (@SPB, -9001, 1);
+    DELETE @Dong;
+    INSERT @Dong (STT, MaSP, MaGoi, SoLuong) VALUES (1, @MaSP, NULL, 3);
+    EXEC dbo.usp_ThanhToan_HoaDon -9001, -9001, @Dong, N'Tiền mặt', 1, NULL,
+         NULL, NULL, NULL, NULL, NULL, NULL, '2026-06-01T09:00:00',
+         @HD1 OUTPUT, @Tong OUTPUT, @GG OUTPUT, @TT OUTPUT;
+    DELETE @Dong;
+    INSERT @Dong (STT, MaSP, MaGoi, SoLuong) VALUES (1, @SPB, NULL, 1);
+    EXEC dbo.usp_ThanhToan_HoaDon -9001, -9001, @Dong, N'VNPay', 1, NULL,
+         NULL, NULL, NULL, NULL, NULL, NULL, '2026-06-15T10:00:00',
+         @HD2 OUTPUT, @Tong OUTPUT, @GG OUTPUT, @TT OUTPUT;
+    DELETE @Ds;
+    INSERT @Ds EXEC dbo.usp_DoiSoat_DoanhThu '2026-06-01', '2026-06-01';
+    IF NOT (NOT EXISTS (SELECT 1 FROM @Ds WHERE MaCN = -9001))
+        RAISERROR(N'FAIL: tong hop lech ngay sau khi thanh toan.', 16, 1);
+    -- Cố ý làm lệch để chắc chắn đối soát phát hiện được
+    UPDATE dbo.TongHopDoanhThuNgay SET TongDoanhThu = TongDoanhThu + 1 WHERE MaCN = -9001 AND Ngay = '2026-06-01';
+    DELETE @Ds;
+    INSERT @Ds EXEC dbo.usp_DoiSoat_DoanhThu '2026-06-01', '2026-06-01';
+    IF NOT (EXISTS (SELECT 1 FROM @Ds WHERE MaCN = -9001 AND Goc = 300000 AND TongHop = 300001))
+        RAISERROR(N'FAIL: doi soat khong phat hien lech.', 16, 1);
+    EXEC dbo.usp_TongHop_DoanhThu '2026-06-01', '2026-06-01';
+    DELETE @Ds;
+    INSERT @Ds EXEC dbo.usp_DoiSoat_DoanhThu '2026-06-01', '2026-06-01';
+    IF NOT (NOT EXISTS (SELECT 1 FROM @Ds WHERE MaCN = -9001))
+        RAISERROR(N'FAIL: nap lai tong hop van con lech.', 16, 1);
+    SET @Pass += 1; PRINT N'  PASS: B3';
+END TRY
+BEGIN CATCH
+    SET @Fail += 1; PRINT N'  [FAIL] B3: ' + ERROR_MESSAGE();
+END CATCH;
+IF @@TRANCOUNT > 0 ROLLBACK;
+
+PRINT N'== [B4] Ty le lap day theo khung gio [V3] ==';
+BEGIN TRAN;
+BEGIN TRY
+    EXEC #M2_Prep 0, 100000, 10, @MaSP OUTPUT;
+    INSERT dbo.ThietBi (MaThietBi, TenThietBi, MaCN) VALUES ('TBSALE01', N'Cong test sales', -9001);
+    INSERT dbo.HoiVien (HoTenHV, GioiTinh, NgaySinh, CCCD, SDTHV, NgayDangKy, DiemTichLuy)
+    VALUES (N'HV B4a', N'Nam', '1990-01-01', '000000002204', '0900002204', '2020-01-01', 0);
+    SET @HV = SCOPE_IDENTITY();
+    INSERT dbo.HoiVien (HoTenHV, GioiTinh, NgaySinh, CCCD, SDTHV, NgayDangKy, DiemTichLuy)
+    VALUES (N'HV B4b', N'Nam', '1990-01-01', '000000002205', '0900002205', '2020-01-01', 0);
+    SET @HV2 = SCOPE_IDENTITY();
+    -- A có mặt 08:15-09:30, B 08:50-09:00  => khung 8h: 2 người, khung 9h: 1 người
+    INSERT dbo.CheckIn (MaHV, MaThietBi, MaCN, ThoiGianVao, ThoiGianRa)
+    VALUES (@HV,  'TBSALE01', -9001, '2025-03-10T08:15:00', '2025-03-10T09:30:00'),
+           (@HV2, 'TBSALE01', -9001, '2025-03-10T08:50:00', '2025-03-10T09:00:00');
+    EXEC dbo.usp_Job_TongHopLapDay '2025-03-10', '2025-03-10';
+    DELETE @Ld;
+    INSERT @Ld EXEC dbo.usp_BaoCao_TyLeLapDay '2025-03-10', '2025-03-10', -9001;
+    IF NOT ((SELECT COUNT(*) FROM @Ld) = 2 AND EXISTS (SELECT 1 FROM @Ld WHERE Gio = 8 AND SoHV = 2 AND TyLe = 2.00) AND EXISTS (SELECT 1 FROM @Ld WHERE Gio = 9 AND SoHV = 1 AND TyLe = 1.00))
+        RAISERROR(N'FAIL: ty le lap day sai.', 16, 1);
+    SET @Err = 0;
+    BEGIN TRY
+        EXEC dbo.usp_BaoCao_TyLeLapDay '2025-03-11', '2025-03-10', -9001;
+    END TRY
+    BEGIN CATCH
+        SET @Err = ERROR_NUMBER();
+    END CATCH;
+    IF @Err <> 50020 RAISERROR(N'FAIL: mong lỗi 50020, nhận %d.', 16, 1, @Err);
+    SET @Pass += 1; PRINT N'  PASS: B4';
+END TRY
+BEGIN CATCH
+    SET @Fail += 1; PRINT N'  [FAIL] B4: ' + ERROR_MESSAGE();
 END CATCH;
 IF @@TRANCOUNT > 0 ROLLBACK;
 

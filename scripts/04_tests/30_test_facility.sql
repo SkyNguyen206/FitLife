@@ -109,8 +109,23 @@ BEGIN TRANSACTION;
 PRINT N'PASS RB-26: sp_TinhHoaHongPT ghi dung schema HoaHongPT.';
 
 BEGIN TRANSACTION;
+    DECLARE @MaNVTest INT;
+    SELECT TOP (1) @MaNVTest = nv.MaNV
+    FROM dbo.NhanVien AS nv
+    JOIN dbo.LichSuCongTac AS ls ON ls.MaNV = nv.MaNV AND ls.NgayKetThuc IS NULL
+    WHERE nv.TrangThai = N'Đang làm'
+      AND ls.NgayBatDau < '2026-06-01'
+      AND ls.MaCN <> 2
+      AND NOT EXISTS (SELECT 1 FROM dbo.QuanLyChiNhanh AS q WHERE q.MaNV = nv.MaNV)
+      AND NOT EXISTS (
+          SELECT 1 FROM dbo.LichHenPT AS lh
+          WHERE lh.MaHLV = nv.MaNV AND lh.MaCN = ls.MaCN
+            AND lh.TrangThai = N'Đã đặt' AND lh.ThoiGianBatDau >= '2026-06-01'
+      )
+    ORDER BY CASE WHEN nv.MaNV = 61 THEN 0 ELSE 1 END, nv.MaNV;
+
     EXEC dbo.sp_DieuChuyenNhanVien
-         @MaNV = 61,
+         @MaNV = @MaNVTest,
          @MaCNMoi = 2,
          @NgayApDung = '2026-06-01',
          @DaThayDoi = @DaThayDoiTest OUTPUT;
@@ -635,14 +650,16 @@ PRINT N'== [RB-26/28] SO DONG HoaHongPT LECH VOI KET QUA SAU (phai = 0) ==';
      AND c.NgayBatDau <= t.NgayDay
      AND (c.NgayKetThuc IS NULL OR c.NgayKetThuc >= t.NgayDay)
     GROUP BY t.MaHLV, c.MaCN
+), hh6 AS (
+    SELECT MaNV, MaCN, SoBuoi
+    FROM dbo.HoaHongPT
+    WHERE Thang = 6 AND Nam = 2026
 )
 SELECT COUNT(*) AS SoDongLech
 FROM sau AS s
-FULL OUTER JOIN dbo.HoaHongPT AS hh
+FULL OUTER JOIN hh6 AS hh
   ON hh.MaNV = s.MaHLV
  AND hh.MaCN = s.MaCN
- AND hh.Thang = 6
- AND hh.Nam   = 2026
 WHERE hh.SoBuoi IS NULL
    OR s.SoBuoi IS NULL
    OR hh.SoBuoi <> s.SoBuoi;

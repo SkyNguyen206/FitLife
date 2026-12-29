@@ -11,3 +11,11 @@ skills-lock.json
 /docs/Báo cáo GĐ 2.md
 /docs/Báo cáo GĐ 2(Template).md
 /docs/log_kt06.md
+
+# Local working docs (not tracked)
+/docs/
+
+__pycache__
+
+# Local job logs / locks
+/scripts/05_jobs/logs/

@@ -1,9 +1,11 @@
 /*
-  FitLife Hub - DEPLOY BASELINE (CHUA TOI UU)
+  FitLife Hub - DEPLOY BASELINE (CHUA TOI UU - SCHEMA + PROGRAMMABILITY)
   Muc dich: tao CSDL o trang thai CHUA toi uu de do hieu suat baseline.
-  - RESET DB + tao schema Ch2 (KHONG partition/index toi uu) + programmability + seed day du.
+  - RESET DB + tao schema Ch2 (KHONG partition/index toi uu) + programmability.
+  - Da bo cac seed 01..07 cu; du lieu duoc nap bang bo fitlife_seed_18m:
+      ./seed_18m.sh --mode baseline --scale 0.05   (hoac bo --scale de nap full)
 
-  Chay:
+  Chay thu cong (chi tao khung DB, chua co du lieu):
     docker compose exec -w /scripts mssql /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -C -i deploy_baseline.sql
 */
 :on error exit
@@ -24,18 +26,5 @@ PRINT N'== [2] PROGRAMMABILITY ==';
 :r 02_programmability/40_procs_checkin_report.sql
 :r 02_programmability/90_triggers.sql
 
-PRINT N'== [3] SEED (full) ==';
-:r 03_seed/01_seed_catalog.sql
-:r 03_seed/02_seed_master.sql
-:r 03_seed/03_seed_transactions.sql
-:r 03_seed/04_seed_checkin_bulk.sql
-:r 03_seed/05_seed_roles_hr_pt.sql
-
-USE FitLifeHub;
-GO
-EXEC dbo.usp_TongHop_DoanhThu;
-EXEC dbo.usp_Job_TongHopLapDay;
-GO
-
-PRINT N'== DEPLOY BASELINE DONE ==';
+PRINT N'== DEPLOY BASELINE SCHEMA DONE (hay nap CSV bang fitlife_seed_18m/load.py hoac ./seed_18m.sh --mode baseline) ==';
 GO

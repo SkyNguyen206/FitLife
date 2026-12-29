@@ -75,13 +75,13 @@
       </div>
 
       <div class="subtab-cards home-group hidden" data-home-group-panel="hoi-vien" aria-label="Chức năng hội viên và điểm thưởng">
-        <button class="subtab-card active" data-home-tab="m2-dang-ky-mua-goi" type="button">
-          <span class="subtab-card-title">Đăng ký & mua gói</span>
-          <span class="subtab-card-desc">Tạo hồ sơ hội viên và đăng ký gói tập.</span>
+        <button class="subtab-card active" data-home-tab="m2-lich-su-hang" type="button">
+          <span class="subtab-card-title">Lịch sử hạng</span>
+          <span class="subtab-card-desc">Xem các lần thay đổi hạng của hội viên theo mã HV.</span>
         </button>
-        <button class="subtab-card" data-home-tab="m2-ghi-diem-xet-hang" type="button">
-          <span class="subtab-card-title">Ghi điểm & xét hạng</span>
-          <span class="subtab-card-desc">Cộng điểm và cập nhật hạng hội viên.</span>
+        <button class="subtab-card" data-home-tab="m2-lich-su-diem" type="button">
+          <span class="subtab-card-title">Lịch sử cộng điểm</span>
+          <span class="subtab-card-desc">Xem các khoản điểm cộng theo mã HV và hóa đơn.</span>
         </button>
         <button class="subtab-card" data-home-tab="m2-kiem-tra-cong" type="button">
           <span class="subtab-card-title">Kiểm tra gói tập</span>
@@ -277,77 +277,55 @@
     </section>
 
 
-      <section class="tab-panel hidden" data-tab-panel="m2-dang-ky-mua-goi">
+      <section class="tab-panel hidden" data-tab-panel="m2-lich-su-hang">
         <div class="card">
           <div class="card-head">
             <div>
-              <h2>Đăng ký hội viên và mua gói tập</h2>
-              <p class="muted">Tạo hồ sơ hội viên mới, lập hóa đơn và kích hoạt gói đầu tiên trong cùng một giao dịch (KB-01, KT-02).</p>
+              <h2>Lịch sử thay đổi hạng hội viên</h2>
+              <p class="muted">Liệt kê các mốc hiệu lực hạng theo mã hội viên, có thể lọc ngày và chọn thứ tự tăng/giảm.</p>
             </div>
           </div>
-          <form id="m2Dm01Form" class="form grid-3">
-            <label>Họ tên hội viên <input name="hoTenHV" type="text" maxlength="100" required placeholder="VD: Nguyễn Văn A" /></label>
-            <label>Giới tính
-              <select name="gioiTinh" required>
-                <option value="Nam">Nam</option>
-                <option value="Nữ">Nữ</option>
-                <option value="Khác">Khác</option>
+          <form id="m2LichSuHangForm" class="form grid-3">
+            <label>Mã hội viên <input name="maHV" type="number" min="1" required placeholder="VD: 1" /></label>
+            <label>Từ ngày (tùy chọn) <input name="tuNgay" type="date" /></label>
+            <label>Đến ngày (tùy chọn) <input name="denNgay" type="date" /></label>
+            <label>Thứ tự sắp xếp
+              <select name="thuTu">
+                <option value="desc">Giảm dần (mới nhất trước)</option>
+                <option value="asc">Tăng dần (cũ nhất trước)</option>
               </select>
             </label>
-            <label>Ngày sinh <input name="ngaySinh" type="date" required value="1995-01-01" /></label>
-            <label>CCCD (12 chữ số) <input name="cccd" type="text" required pattern="\d{12}" maxlength="12" placeholder="12 chữ số" /></label>
-            <label>Số điện thoại (10 chữ số) <input name="sdtHV" type="text" required pattern="0\d{9}" maxlength="10" placeholder="0xxxxxxxxx" /></label>
-            <label>Email (tùy chọn) <input name="email" type="email" maxlength="100" placeholder="ten@example.com" /></label>
-            <label>Chi nhánh
-              <select name="maCN" id="m2Dm01MaCN" required></select>
-            </label>
-            <label>Nhân viên lập hóa đơn
-              <select name="maNVLap" id="m2Dm01MaNVLap" required></select>
-            </label>
-            <label>Gói dịch vụ
-              <select name="maGoi" id="m2Dm01MaGoi" required></select>
-            </label>
-            <label>Hình thức thanh toán
-              <select name="hinhThucThanhToan">
-                <option value="Tiền mặt">Tiền mặt</option>
-                <option value="VNPay">VNPay</option>
-                <option value="Thẻ">Thẻ</option>
-              </select>
-            </label>
-            <label>Thời điểm giao dịch (để trống = hiện tại) <input name="now" type="datetime-local" /></label>
             <div class="form-actions">
-              <button class="btn primary" type="submit">Đăng ký &amp; mua gói</button>
+              <button class="btn primary" type="submit">Xem lịch sử hạng</button>
             </div>
           </form>
-          <div id="m2Dm01Result" class="result"></div>
+          <div id="m2LichSuHangResult" class="result"></div>
         </div>
       </section>
 
-      <section class="tab-panel hidden" data-tab-panel="m2-ghi-diem-xet-hang">
+      <section class="tab-panel hidden" data-tab-panel="m2-lich-su-diem">
         <div class="card">
           <div class="card-head">
             <div>
-              <h2>Cộng điểm và xét hạng hội viên</h2>
-              <p class="muted">Cộng điểm theo hóa đơn (100.000đ = 1 điểm) và cập nhật hạng hội viên khi đủ ngưỡng (KB-03, KT-04).</p>
+              <h2>Lịch sử cộng điểm hội viên</h2>
+              <p class="muted">Liệt kê các khoản điểm theo mã hội viên và hóa đơn, kèm trạng thái còn hạn / hết hạn.</p>
             </div>
           </div>
-          <form id="m2Dm03Form" class="form grid-3">
-            <label>Chọn nhanh hóa đơn chưa ghi điểm
-              <select id="m2Dm03ChonHoaDon">
-                <option value="">-- Đang tải danh sách hóa đơn --</option>
+          <form id="m2LichSuDiemForm" class="form grid-3">
+            <label>Mã hội viên <input name="maHV" type="number" min="1" required placeholder="VD: 1" /></label>
+            <label>Từ ngày (tùy chọn) <input name="tuNgay" type="date" /></label>
+            <label>Đến ngày (tùy chọn) <input name="denNgay" type="date" /></label>
+            <label>Thứ tự sắp xếp
+              <select name="thuTu">
+                <option value="desc">Giảm dần (mới nhất trước)</option>
+                <option value="asc">Tăng dần (cũ nhất trước)</option>
               </select>
             </label>
-            <label>Mã hóa đơn <input name="maHD" id="m2Dm03MaHD" type="number" min="1" required placeholder="VD: 90000" /></label>
-            <label>Mã hội viên <input name="maHV" id="m2Dm03MaHV" type="number" min="1" required placeholder="VD: 361" /></label>
-            <label>Tổng tiền hàng (VNĐ) <input name="tongTienHang" id="m2Dm03TongTienHang" type="number" min="1" step="1" required placeholder="VD: 940000" /></label>
-            <label>Ngày lập hóa đơn <input name="ngayLap" id="m2Dm03NgayLap" type="date" required /></label>
-            <label>Thời điểm xét hạng (để trống = hiện tại) <input name="now" type="datetime-local" /></label>
             <div class="form-actions">
-              <button class="btn primary" type="submit">Ghi điểm &amp; xét hạng</button>
-              <button class="btn ghost" id="btnM2Dm03LoadHoaDon" type="button">Xem hóa đơn chưa ghi điểm</button>
+              <button class="btn primary" type="submit">Xem lịch sử cộng điểm</button>
             </div>
           </form>
-          <div id="m2Dm03Result" class="result"></div>
+          <div id="m2LichSuDiemResult" class="result"></div>
         </div>
       </section>
 
@@ -477,13 +455,68 @@
           <div class="card-head">
             <div>
               <h2>Lập hóa đơn</h2>
-              <p class="muted">Tạo hóa đơn bán hàng hoặc mua gói tập.</p>
+              <p class="muted">Tạo hóa đơn bán lẻ, mua gói tập hoặc hỗn hợp; trừ tồn kho, tạo gói và ghi điểm trong cùng một giao dịch (KB-02, DM-02).</p>
             </div>
           </div>
-          <div class="note-box">Chức năng này đang được hoàn thiện.</div>
-          <div class="form inline filter-bar">
-            <button class="btn ghost" id="btnM4InfoDm02" type="button">Thông tin thêm</button>
-          </div>
+          <form id="m4Dm02Form" class="form">
+            <label>Chi nhánh
+              <select name="maCN" id="m4Dm02MaCN" required></select>
+            </label>
+            <label>Nhân viên lập hóa đơn
+              <select name="maNVLap" id="m4Dm02MaNVLap" required></select>
+            </label>
+            <label>Hình thức thanh toán
+              <select name="hinhThucThanhToan" id="m4Dm02HinhThuc">
+                <option value="Tiền mặt">Tiền mặt</option>
+                <option value="VNPay">VNPay</option>
+                <option value="Thẻ">Thẻ</option>
+              </select>
+            </label>
+            <label>Mã hội viên (để trống nếu khách lẻ / khách mới)
+              <input name="maHV" id="m4Dm02MaHV" type="number" min="1" step="1" placeholder="VD: 140" />
+            </label>
+
+            <div id="m4Dm02KhachMoi" class="m4-block hidden">
+              <div class="subhead">Thông tin khách mới (bắt buộc khi mua gói và chưa có mã hội viên)</div>
+              <div class="form">
+                <label>Họ tên hội viên
+                  <input name="hoTenHV" type="text" maxlength="100" placeholder="VD: Nguyễn Văn A" />
+                </label>
+                <label>Giới tính
+                  <select name="gioiTinh">
+                    <option value="Nam">Nam</option>
+                    <option value="Nữ">Nữ</option>
+                    <option value="Khác">Khác</option>
+                  </select>
+                </label>
+                <label>Ngày sinh
+                  <input name="ngaySinh" type="date" value="1995-01-01" />
+                </label>
+                <label>CCCD (12 chữ số)
+                  <input name="cccd" type="text" pattern="\d{12}" maxlength="12" placeholder="12 chữ số" />
+                </label>
+                <label>Số điện thoại (10 chữ số)
+                  <input name="sdtHV" type="text" pattern="0\d{9}" maxlength="10" placeholder="0xxxxxxxxx" />
+                </label>
+                <label>Email (tùy chọn)
+                  <input name="email" type="email" maxlength="100" placeholder="ten@example.com" />
+                </label>
+              </div>
+            </div>
+
+            <div class="m4-block">
+              <div class="subhead">Sản phẩm / gói dịch vụ</div>
+              <div id="m4Dm02Dong" class="m4-lines"></div>
+              <div class="form-actions">
+                <button class="btn ghost" id="btnM4Dm02ThemDong" type="button">+ Thêm dòng</button>
+                <span id="m4Dm02TamTinh" class="muted"></span>
+              </div>
+            </div>
+
+            <div class="form-actions">
+              <button class="btn primary" type="submit">Lập hóa đơn</button>
+            </div>
+          </form>
           <div id="m4Dm02Result" class="result"></div>
         </div>
       </section>
@@ -493,14 +526,36 @@
           <div class="card-head">
             <div>
               <h2>Báo cáo doanh thu</h2>
-              <p class="muted">Thống kê doanh thu theo chi nhánh và khoảng thời gian.</p>
+              <p class="muted">Thống kê doanh thu theo chi nhánh và khoảng thời gian, đọc từ bảng tổng hợp doanh thu ngày (KB-10, DM-14).</p>
             </div>
           </div>
-          <div class="note-box">Chức năng này đang được hoàn thiện.</div>
-          <div class="form inline filter-bar">
-            <button class="btn ghost" id="btnM4InfoDm14" type="button">Thông tin thêm</button>
-          </div>
+          <form id="m4Dm14Form" class="form">
+            <label>Từ ngày
+              <input name="tuNgay" id="m4Dm14TuNgay" type="date" required value="2026-06-01" />
+            </label>
+            <label>Đến ngày
+              <input name="denNgay" id="m4Dm14DenNgay" type="date" required value="2026-06-30" />
+            </label>
+            <label>Cấp độ báo cáo
+              <select name="capDo" id="m4Dm14CapDo">
+                <option value="NGAY">Ngày</option>
+                <option value="THANG" selected>Tháng</option>
+                <option value="QUY">Quý</option>
+                <option value="NAM">Năm</option>
+              </select>
+            </label>
+            <label>Chi nhánh
+              <select name="maCN" id="m4Dm14MaCN">
+                <option value="">Tất cả chi nhánh</option>
+              </select>
+            </label>
+            <div class="form-actions">
+              <button class="btn primary" type="submit">Xem báo cáo</button>
+              <button class="btn ghost" id="btnM4Dm14DoiSoat" type="button">Đối soát dữ liệu</button>
+            </div>
+          </form>
           <div id="m4Dm14Result" class="result"></div>
+          <div id="m4Dm14DoiSoat" class="result"></div>
         </div>
       </section>
 
@@ -509,13 +564,25 @@
           <div class="card-head">
             <div>
               <h2>Báo cáo mức sử dụng phòng</h2>
-              <p class="muted">Thống kê tỷ lệ lấp đầy theo chi nhánh/khung giờ.</p>
+              <p class="muted">Thống kê tỷ lệ lấp đầy theo chi nhánh/khung giờ, đọc từ bảng tổng hợp lượt CheckIn theo giờ (KB-10, DM-15).</p>
             </div>
           </div>
-          <div class="note-box">Chức năng này đang được hoàn thiện.</div>
-          <div class="form inline filter-bar">
-            <button class="btn ghost" id="btnM4InfoDm15" type="button">Thông tin thêm</button>
-          </div>
+          <form id="m4Dm15Form" class="form">
+            <label>Từ ngày
+              <input name="tuNgay" id="m4Dm15TuNgay" type="date" required value="2026-06-01" />
+            </label>
+            <label>Đến ngày
+              <input name="denNgay" id="m4Dm15DenNgay" type="date" required value="2026-06-30" />
+            </label>
+            <label>Chi nhánh
+              <select name="maCN" id="m4Dm15MaCN">
+                <option value="">Tất cả chi nhánh</option>
+              </select>
+            </label>
+            <div class="form-actions">
+              <button class="btn primary" type="submit">Xem báo cáo</button>
+            </div>
+          </form>
           <div id="m4Dm15Result" class="result"></div>
         </div>
       </section>

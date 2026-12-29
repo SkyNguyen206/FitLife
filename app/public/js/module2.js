@@ -2,22 +2,12 @@ import { api, showMsg, showErr, setBusy, renderTable, formDataObj } from './comm
 
 /**
  * M2 (Thiên - Hội viên & Loyalty)
- * DM-01 (KB-01, KT-02): Đăng ký hội viên và mua gói đầu tiên -> POST /api/m2/dang-ky-mua-goi
- * DM-03 (KB-03, KT-04): Ghi điểm thưởng và xét nâng hạng     -> POST /api/m2/ghi-diem-xet-hang
- * DM-04 (KB-04, KT-01 phần cổng): Kiểm tra quyền vào cổng    -> GET  /api/m2/kiem-tra-quyen-vao-cong
+ * DM-04 (KB-04, KT-01 phần cổng): Kiểm tra quyền vào cổng -> GET /api/m2/kiem-tra-quyen-vao-cong
+ * Tra cứu lịch sử thay đổi hạng -> GET /api/m2/lich-su-hang
+ * Tra cứu lịch sử cộng điểm    -> GET /api/m2/lich-su-diem
+ * Đăng ký/mua gói và ghi điểm/xét hạng nằm trong luồng hóa đơn (M4) và job 00:10.
  */
 export function initModule2() {
-  function fillSelect(select, items, valueKey, labelFn) {
-    if (!select) return;
-    select.innerHTML = '';
-    for (const item of items) {
-      const opt = document.createElement('option');
-      opt.value = String(item[valueKey]);
-      opt.textContent = labelFn(item);
-      select.appendChild(opt);
-    }
-  }
-
   function renderKV(el, pairs) {
     const rows = pairs.map(([label, value, isCode]) => ({
       ThongTin: label,
@@ -43,179 +33,66 @@ export function initModule2() {
     el.appendChild(p);
   }
 
-  // ------------------------------------------------------------------
-  // DM-01: Đăng ký hội viên và mua gói đầu tiên
-  // ------------------------------------------------------------------
-  const dm01Form = document.getElementById('m2Dm01Form');
-  const dm01Result = document.getElementById('m2Dm01Result');
-  let m2Meta = null;
-
-  function renderNhanVien() {
-    const cnSel = document.getElementById('m2Dm01MaCN');
-    const nvSel = document.getElementById('m2Dm01MaNVLap');
-    if (!cnSel || !nvSel) return;
-    const maCN = Number(cnSel.value);
-    const rows = (m2Meta?.nhanVien || []).filter((nv) => Number(nv.MaCN) === maCN);
-    fillSelect(nvSel, rows, 'MaNV', (nv) => `${nv.MaNV} - ${nv.HoTen} (${nv.ChucVu})`);
+  function buildHistoryQuery(payload) {
+    const qs = new URLSearchParams();
+    qs.set('maHV', payload.maHV);
+    if (payload.tuNgay) qs.set('tuNgay', payload.tuNgay);
+    if (payload.denNgay) qs.set('denNgay', payload.denNgay);
+    if (payload.thuTu) qs.set('thuTu', payload.thuTu);
+    return qs.toString();
   }
 
-  async function loadDanhMuc() {
-    try {
-      const data = await api('/api/m2/danh-muc');
-      m2Meta = data;
-      fillSelect(
-        document.getElementById('m2Dm01MaCN'),
-        data.chiNhanh || [],
-        'MaCN',
-        (cn) => `${cn.MaCN} - ${cn.TenCN}`,
-      );
-      fillSelect(
-        document.getElementById('m2Dm01MaGoi'),
-        data.goiDichVu || [],
-        'MaGoi',
-        (g) => `${g.MaGoi} - ${g.TenGoi} (${g.ThoiHan} tháng, ${Number(g.GiaBan).toLocaleString('vi-VN')}đ)`,
-      );
-      renderNhanVien();
-    } catch (err) {
-      if (dm01Result) showErr(dm01Result, err);
-    }
-  }
-
-  document.getElementById('m2Dm01MaCN')?.addEventListener('change', renderNhanVien);
-
-  dm01Form?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const btn = dm01Form.querySelector('button[type="submit"]');
-    setBusy(btn, true, 'Đang xử lý...');
-    try {
-      const payload = formDataObj(dm01Form);
-      const data = await api('/api/m2/dang-ky-mua-goi', {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      });
-      showMsg(dm01Result, data.message, 'ok');
-      const goi = data.goiDaMua;
-      renderKV(dm01Result, [
-        ['Mã hóa đơn', data.maHD, true],
-        ['Mã hội viên', data.maHV, true],
-        ['Hội viên', data.hoTenHV],
-        ['Hạng hiện tại', data.hoaDon?.TenHang],
-        ['Điểm tích lũy', data.hoaDon?.DiemTichLuy],
-        ['Mã gói đã mua', data.maGoiDM, true],
-        ['Gói dịch vụ', goi?.TenGoi],
-        ['Hiệu lực gói', goi ? `${goi.NgayBatDau} → ${goi.NgayHetHan}` : null],
-        ['Tổng tiền hàng', data.tongTienHang],
-        ['Giảm giá theo hạng', data.giamGia],
-        ['Số tiền thanh toán', data.soTienThanhToan],
-        ['Điểm cộng thêm', data.soDiem],
-      ]);
-    } catch (err) {
-      showErr(dm01Result, err);
-    } finally {
-      setBusy(btn, false);
-    }
-  });
-
-  // ------------------------------------------------------------------
-  // DM-03: Ghi điểm thưởng và xét nâng hạng
-  // ------------------------------------------------------------------
-  const dm03Form = document.getElementById('m2Dm03Form');
-  const dm03Result = document.getElementById('m2Dm03Result');
-  const dm03Select = document.getElementById('m2Dm03ChonHoaDon');
-  let hoaDonGoiY = [];
-
-  function fillChonHoaDon(rows) {
-    hoaDonGoiY = rows || [];
-    if (!dm03Select) return;
-    dm03Select.innerHTML = '';
-    const first = document.createElement('option');
-    first.value = '';
-    first.textContent = hoaDonGoiY.length
-      ? `-- Chọn hóa đơn chưa ghi điểm (${hoaDonGoiY.length}) --`
-      : '-- Không có hóa đơn chưa ghi điểm --';
-    dm03Select.appendChild(first);
-    hoaDonGoiY.forEach((row, idx) => {
-      const opt = document.createElement('option');
-      opt.value = String(idx);
-      const tong = Number(row.TongTienHang || 0).toLocaleString('vi-VN');
-      opt.textContent = `#${row.MaHD} - HV #${row.MaHV} ${row.HoTenHV || ''} - ${row.NgayLap} - ${tong}đ`;
-      dm03Select.appendChild(opt);
+  function wireHistory(formId, resultId, endpoint, labels) {
+    const form = document.getElementById(formId);
+    const el = document.getElementById(resultId);
+    form?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = form.querySelector('button[type="submit"]');
+      setBusy(btn, true, 'Đang tải...');
+      showMsg(el, 'Đang tải lịch sử...');
+      try {
+        const data = await api(`${endpoint}?${buildHistoryQuery(formDataObj(form))}`);
+        el.innerHTML = '';
+        showMsg(
+          el,
+          data.hoTenHV
+            ? `Hội viên #${data.maHV} - ${data.hoTenHV} · Tổng ${data.tongSoDong} dòng`
+            : `Không tìm thấy hội viên #${data.maHV}.`,
+          data.hoTenHV ? 'ok' : 'err',
+        );
+        if (data.message) {
+          const note = document.createElement('p');
+          note.className = 'muted';
+          note.textContent = data.message;
+          el.appendChild(note);
+        }
+        if (data.rows?.length) {
+          const wrap = document.createElement('div');
+          renderTable(wrap, data.rows, { labels });
+          el.appendChild(wrap);
+        }
+      } catch (err) {
+        showErr(el, err);
+      } finally {
+        setBusy(btn, false);
+      }
     });
   }
 
-  async function taiHoaDonChuaGhiDiem() {
-    const data = await api('/api/m2/hoa-don-chua-ghi-diem');
-    fillChonHoaDon(data.rows);
-    return data.rows || [];
-  }
-
-  dm03Select?.addEventListener('change', () => {
-    const row = hoaDonGoiY[Number(dm03Select.value)];
-    if (!row) return;
-    const set = (id, value) => {
-      const el = document.getElementById(id);
-      if (el) el.value = value;
-    };
-    set('m2Dm03MaHD', String(row.MaHD));
-    set('m2Dm03MaHV', String(row.MaHV));
-    set('m2Dm03TongTienHang', String(Math.round(Number(row.TongTienHang || 0))));
-    set('m2Dm03NgayLap', String(row.NgayLap || '').slice(0, 10));
+  wireHistory('m2LichSuHangForm', 'm2LichSuHangResult', '/api/m2/lich-su-hang', {
+    ThoiDiemHieuLuc: 'Thời điểm hiệu lực',
+    MaHang: 'Mã hạng',
+    TenHang: 'Hạng',
+    DiemToiThieu: 'Ngưỡng điểm',
+    TyLeGiamGia: 'Tỷ lệ giảm giá',
   });
 
-  document.getElementById('btnM2Dm03LoadHoaDon')?.addEventListener('click', async () => {
-    try {
-      const rows = await taiHoaDonChuaGhiDiem();
-      renderTable(dm03Result, rows, {
-        labels: {
-          MaHD: 'Mã hóa đơn',
-          MaHV: 'Mã HV',
-          HoTenHV: 'Hội viên',
-          MaCN: 'Mã CN',
-          NgayLap: 'Ngày lập',
-          TongTienHang: 'Tổng tiền hàng',
-        },
-        empty: 'Không còn hóa đơn chưa ghi điểm.',
-      });
-    } catch (err) {
-      showErr(dm03Result, err);
-    }
-  });
-
-  dm03Form?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const btn = dm03Form.querySelector('button[type="submit"]');
-    setBusy(btn, true, 'Đang ghi điểm...');
-    try {
-      const payload = formDataObj(dm03Form);
-      const data = await api('/api/m2/ghi-diem-xet-hang', {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      });
-      showMsg(dm03Result, data.message, 'ok');
-      renderKV(dm03Result, [
-        ['Mã hóa đơn', data.maHD, true],
-        ['Mã hội viên', data.maHV, true],
-        ['Hội viên', data.hoiVien?.HoTenHV],
-        ['Điểm ghi thêm', data.soDiem],
-        ['Hạng mới', data.hangMoi != null ? (data.tenHangMoi || `#${data.hangMoi}`) : 'Không đổi hạng'],
-        ['Điểm tích lũy', data.hoiVien?.DiemTichLuy],
-        ['Hạng hiện tại', data.hoiVien?.HangHienTai],
-      ]);
-      if (data.lichSuHang?.length) {
-        appendHeading(dm03Result, 'Lịch sử hạng gần đây');
-        const wrap = document.createElement('div');
-        renderTable(wrap, data.lichSuHang, {
-          labels: { ThoiDiemHieuLuc: 'Thời điểm hiệu lực', TenHang: 'Hạng' },
-        });
-        dm03Result.appendChild(wrap);
-      }
-      // Hóa đơn vừa ghi điểm không còn nằm trong danh sách gợi ý.
-      taiHoaDonChuaGhiDiem().catch(() => {});
-    } catch (err) {
-      showErr(dm03Result, err);
-    } finally {
-      setBusy(btn, false);
-    }
+  wireHistory('m2LichSuDiemForm', 'm2LichSuDiemResult', '/api/m2/lich-su-diem', {
+    MaHD: 'Mã hóa đơn',
+    NgayLap: 'Ngày lập',
+    ThoiDiem: 'Thời điểm ghi điểm',
+    SoDiem: 'Số điểm',
+    TrangThaiXet: 'Trạng thái xét',
   });
 
   // ------------------------------------------------------------------
@@ -273,8 +150,4 @@ export function initModule2() {
   }
   document.getElementById('btnM2Dm04PresetCoGoi')?.addEventListener('click', () => dienVaKiemTra(1));
   document.getElementById('btnM2Dm04PresetHetGoi')?.addEventListener('click', () => dienVaKiemTra(8));
-
-  // Khởi tạo dữ liệu cho các form.
-  loadDanhMuc();
-  taiHoaDonChuaGhiDiem().catch(() => {});
 }

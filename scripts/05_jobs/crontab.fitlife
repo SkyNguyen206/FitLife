@@ -1,0 +1,8 @@
+# FitLife daily jobs — quản lý bởi scripts/05_jobs/install-cron.sh
+# Cron có độ phân giải theo phút; run_daily_jobs.sh tự canh đúng giây 00:00:01 / 00:10:00.
+SHELL=/bin/bash
+PATH=/usr/local/bin:/usr/bin:/bin
+TZ=Asia/Ho_Chi_Minh
+
+0 0 * * * __REPO_DIR__/scripts/05_jobs/run_daily_jobs.sh goi >> __REPO_DIR__/scripts/05_jobs/logs/cron.log 2>&1
+10 0 * * * __REPO_DIR__/scripts/05_jobs/run_daily_jobs.sh diem >> __REPO_DIR__/scripts/05_jobs/logs/cron.log 2>&1

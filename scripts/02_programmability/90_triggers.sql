@@ -72,9 +72,11 @@ BEGIN
        OR i.MaGoi <> d.MaGoi
        OR i.MaHD <> d.MaHD
        OR i.STT <> d.STT
+       OR (i.TrangThai <> d.TrangThai
+            AND NOT (d.TrangThai = N'Còn hiệu lực' AND i.TrangThai = N'Hết hạn'))
     OPTION (HASH JOIN);
     IF @ViPham = 1
-        THROW 50019, N'Chỉ được sửa TrangThai.', 1;
+        THROW 50019, N'Chỉ được sửa TrangThai / chuyển trạng thái không hợp lệ.', 1;
 END;
 GO
 

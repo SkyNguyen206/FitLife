@@ -8,7 +8,8 @@
  *            ánh xạ loại gói sang tiện ích, đếm số buổi PT còn lại.
  * Input:     Xem khai báo tham số của từng đối tượng bên dưới
  * Output:    Xem RETURNS của từng đối tượng bên dưới
- * Ghi chú:   Trạng thái viết dạng hằng để optimizer dùng được filtered index IX_GoiDaMua_Cong.
+ * Ghi chú:   fn_CoGoiHieuLuc ép IX_GoiDaMua_Cong bằng index hint để tránh optimizer
+ *            chọn quét UQ_GoiDaMua_MaGoiDM_MaHV khi hội viên không có gói còn hiệu lực.
  *            Phụ thuộc: dbo.GoiDaMua, dbo.LichSuHang, dbo.HangThanhVien, dbo.GoiDichVu, dbo.LichHenPT.
  *********************************************************************************/
 
@@ -23,7 +24,11 @@ GO
 -- Mục đích: Kiểm tra hội viên có ít nhất một gói còn hiệu lực tại ngày @HomNay (cổng KB-04).
 -- Input:     @MaHV INT (mã hội viên), @HomNay DATE (ngày cần kiểm tra hiệu lực)
 -- Output:    RETURNS BIT (1 = được vào / có gói còn hiệu lực, 0 = không)
--- Ghi chú:   Hàm chỉ đọc; so sánh hằng TrangThai = N'Còn hiệu lực' để dùng IX_GoiDaMua_Cong.
+-- Ghi chú:   Hàm chỉ đọc; so sánh hằng TrangThai = N'Còn hiệu lực' và ép
+--            WITH (INDEX(IX_GoiDaMua_Cong)) để mọi lượt (kể cả HV không có gói
+--            còn hiệu lực) đều seek filtered index thay vì quét UQ_GoiDaMua_MaGoiDM_MaHV.
+--            Yêu cầu phiên gọi bật QUOTED_IDENTIFIER ON (sqlcmd dùng -I; mssql/tedious
+--            mặc định ON) vì truy cập filtered index.
 --            Không kiểm tra NgayBatDau <= @HomNay vì NgayBatDau là ngày lập hóa đơn (RB-39).
 --            Theo thiết kế KB-04, usp_QuetQR gọi hàm này (usp_QuetQR không nằm trong nguồn SQL M2).
 -- ============================================
@@ -33,7 +38,7 @@ AS
 BEGIN
     -- Bước 1: Kiểm tra tồn tại bản ghi GoiDaMua còn hiệu lực và NgayHetHan >= @HomNay
     RETURN CASE WHEN EXISTS (
-        SELECT 1 FROM dbo.GoiDaMua
+        SELECT 1 FROM dbo.GoiDaMua WITH (INDEX(IX_GoiDaMua_Cong))
         WHERE MaHV = @MaHV AND TrangThai = N'Còn hiệu lực' AND NgayHetHan >= @HomNay
     ) THEN 1 ELSE 0 END;
 END;
