@@ -381,7 +381,7 @@ GO
    6) sp_TinhHoaHongPT (KB-09)
       - Chi lay buoi PT N'Đã hoàn thành' trong ky [@DauKy, @CuoiKy).
       - Gom theo (MaHLV, NgayDay) va JOIN LichSuCongTac tai ngay buoi day (RB-21).
-      - Lay SoTien theo MucHoaHongPT.NgayApDung da gan cho KyHoaHong (RB-25).
+      - Lay muc co NgayApDung gan nhat nhung khong sau dau thang va cap nhat KyHoaHong (RB-25).
       - Ky Chưa chốt: xoa-ghi lai toan bo, KHONG cong don (RB-28).
       - Khong luu TongHoaHong: tinh SoBuoi * SoTien khi truy van (RB-26).
    --------------------------------------------------------------------- */
@@ -421,18 +421,26 @@ BEGIN
     DECLARE @CuoiKy DATE = DATEADD(MONTH, 1, @DauKy);
 
     DECLARE @SoTien DECIMAL(18,0);
-    SELECT @SoTien = m.SoTien
+    SELECT TOP (1)
+           @NgayApDung = m.NgayApDung,
+           @SoTien = m.SoTien
     FROM dbo.MucHoaHongPT AS m
-    WHERE m.NgayApDung = @NgayApDung
-      AND m.NgayApDung <= @DauKy;
+    WHERE m.NgayApDung <= @DauKy
+    ORDER BY m.NgayApDung DESC;
 
     IF @SoTien IS NULL
     BEGIN
-        RAISERROR(N'RB-25: Chua co muc hoa hong ap dung cho dau ky.', 16, 1);
+        RAISERROR(N'RB-25: Chua co muc hoa hong ap dung cho thang nay.', 16, 1);
         RETURN;
     END;
 
     BEGIN TRANSACTION;
+        UPDATE dbo.KyHoaHong
+        SET NgayApDung = @NgayApDung
+        WHERE Thang = @Thang
+          AND Nam = @Nam
+          AND TrangThai = N'Chưa chốt';
+
         DELETE FROM dbo.HoaHongPT
         WHERE Thang = @Thang AND Nam = @Nam;
 

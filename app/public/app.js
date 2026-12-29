@@ -282,14 +282,11 @@ async function runKT06(tu, den, thang, nam) {
     document.getElementById('sqlBaseline').textContent = buildSqlText('baseline', data.bookingTable, tu, den);
     document.getElementById('sqlOptimized').textContent = buildSqlText('optimized', data.bookingTable, tu, den);
 
-    const hlv1Base = c.hlv1.baseline.map(x => `CN ${x.MaCN} (${x.SoBuoi} buổi)`).join(', ') || 'không có';
-    const hlv1Opt = c.hlv1.optimized.map(x => `CN ${x.MaCN} (${x.SoBuoi} buổi)`).join(', ') || 'không có';
     const ok = c.soDongLech === 0;
     const sameAsBad = c.baselineVsOptimized.onlyInA.length === 0 && c.baselineVsOptimized.onlyInB.length === 0;
     el.innerHTML = `<div class="msg ${ok ? 'ok' : 'err'}">
-      <strong>Kết luận:</strong> HLV 1 đổi CN 1→2 từ <code>2026-07-01</code> nên các buổi tháng 6/2026 phải thuộc <strong>CN 1</strong>.<br/>
-      Baseline (lấy <code>lh.MaCN</code>) gán: <strong>${esc(hlv1Base)}</strong> ${sameAsBad ? '' : '→ <span class="bad-text">SAI RB-21</span>'}.<br/>
-      Sau tối ưu (hàm tại ngày dạy) gán: <strong>${esc(hlv1Opt)}</strong> → <span class="good-text">ĐÚNG</span>.<br/>
+      <strong>Kết luận:</strong> Đã đối soát toàn bộ huấn luyện viên trong khoảng ngày đã chọn.<br/>
+      Hai cách tính: ${sameAsBad ? '<span class="good-text">không khác nhau</span>' : '<span class="bad-text">có nhóm khác nhau</span>'}.<br/>
       SoDongLech (tối ưu vs HoaHongPT kỳ ${esc(thang)}/${esc(nam)}) = <strong>${esc(c.soDongLech)}</strong> ${ok ? '✓' : '✗'}.
       <span class="muted">(Bảng nguồn: ${esc(data.bookingTable)}, ${esc(data.baseline.rowCount)} dòng)</span>
     </div>`;

@@ -352,6 +352,18 @@ module.exports = function module1Routes({ getBookingTable }) {
       const den = asDateStr(req.query.den || "2026-07-01", "den");
       const thang = asInt(req.query.thang || "6", "thang");
       const nam = asInt(req.query.nam || "2026", "nam");
+      const periodStart = `${String(nam).padStart(4, "0")}-${String(thang).padStart(2, "0")}-01`;
+      const periodDate = new Date(`${periodStart}T00:00:00Z`);
+      const periodEndDate = new Date(periodDate);
+      periodEndDate.setUTCMonth(periodEndDate.getUTCMonth() + 1);
+      const periodEnd = periodEndDate.toISOString().slice(0, 10);
+      if (tu !== periodStart || den !== periodEnd) {
+        const err = new Error(
+          `Khoảng ngày đối soát phải trùng kỳ hoa hồng ${thang}/${nam}: ${periodStart} đến trước ${periodEnd}.`,
+        );
+        err.statusCode = 400;
+        throw err;
+      }
       const pool = await getPool();
 
       const [baseline, optimized, hoahong] = await Promise.all([
@@ -374,6 +386,30 @@ module.exports = function module1Routes({ getBookingTable }) {
           ),
       ]);
 
+      const transferRequest = pool.request();
+      transferRequest.input("Tu", sql.Date, tu);
+      transferRequest.input("Den", sql.Date, den);
+      const transfers = await transferRequest.query(`
+        SELECT ls.MaNV,
+               nv.HoTen,
+               prev.MaCN AS MaCNCu,
+               ls.MaCN AS MaCNMoi,
+               ls.NgayBatDau AS NgayApDung
+        FROM dbo.LichSuCongTac AS ls
+        JOIN dbo.NhanVien AS nv ON nv.MaNV = ls.MaNV
+        OUTER APPLY (
+            SELECT TOP (1) p.MaCN
+            FROM dbo.LichSuCongTac AS p
+            WHERE p.MaNV = ls.MaNV
+              AND p.NgayBatDau < ls.NgayBatDau
+            ORDER BY p.NgayBatDau DESC
+        ) AS prev
+        WHERE ls.NgayBatDau >= @Tu
+          AND ls.NgayBatDau < @Den
+          AND prev.MaCN IS NOT NULL
+          AND prev.MaCN <> ls.MaCN
+        ORDER BY ls.NgayBatDau, ls.MaNV;`);
+
       const key = (r) => `${r.MaHLV}|${r.MaCN}|${r.SoBuoi}`;
       const baseKeys = new Set(baseline.recordset.map(key));
       const optKeys = new Set(optimized.recordset.map(key));
@@ -384,6 +420,22 @@ module.exports = function module1Routes({ getBookingTable }) {
       });
       const baseVsOpt = diff(baseKeys, optKeys);
       const optVsHH = diff(optKeys, hhKeys);
+      const parseKey = (value) => {
+        const [MaHLV, MaCN, SoBuoi] = String(value).split("|");
+        return {
+          MaHLV: Number(MaHLV),
+          MaCN: Number(MaCN),
+          SoBuoi: Number(SoBuoi),
+        };
+      };
+      const baseVsOptRows = [
+        ...baseVsOpt.onlyInA.map((value) => ({ ...parseKey(value), ViTri: "Chỉ có ở cách tính theo lịch hẹn" })),
+        ...baseVsOpt.onlyInB.map((value) => ({ ...parseKey(value), ViTri: "Chỉ có ở cách tính theo ngày làm việc" })),
+      ];
+      const storedDifferences = [
+        ...optVsHH.onlyInA.map((value) => ({ ...parseKey(value), ViTri: "Thiếu trong HoaHongPT" })),
+        ...optVsHH.onlyInB.map((value) => ({ ...parseKey(value), ViTri: "Chỉ có trong HoaHongPT" })),
+      ];
 
       res.json({
         ok: true,
@@ -404,14 +456,13 @@ module.exports = function module1Routes({ getBookingTable }) {
           rowCount: hoahong.recordset.length,
           rows: hoahong.recordset,
         },
+        transfers: transfers.recordset,
         compare: {
           baselineVsOptimized: baseVsOpt,
           optimizedVsHoaHong: optVsHH,
           soDongLech: optVsHH.onlyInA.length + optVsHH.onlyInB.length,
-          hlv1: {
-            baseline: baseline.recordset.filter((r) => Number(r.MaHLV) === 1),
-            optimized: optimized.recordset.filter((r) => Number(r.MaHLV) === 1),
-          },
+          baseVsOptRows,
+          storedDifferences,
         },
         measured: {
           note: "Chưa có số liệu đo STATISTICS IO/TIME mới cho dbo.LichHenPT; xem docs/log_kt06.md sau khi chạy lại scripts/04_tests/30_test_facility.sql.",

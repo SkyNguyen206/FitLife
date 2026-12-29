@@ -109,6 +109,29 @@ BEGIN TRANSACTION;
 PRINT N'PASS RB-26: sp_TinhHoaHongPT ghi dung schema HoaHongPT.';
 
 BEGIN TRANSACTION;
+    IF NOT EXISTS (SELECT 1 FROM dbo.MucHoaHongPT WHERE NgayApDung = '2026-06-15')
+        INSERT INTO dbo.MucHoaHongPT (NgayApDung, SoTien) VALUES ('2026-06-15', 125000);
+
+    UPDATE dbo.KyHoaHong
+    SET NgayApDung = '2026-10-01'
+    WHERE Thang = 7 AND Nam = 2026;
+
+    EXEC dbo.sp_TinhHoaHongPT @Thang = 7, @Nam = 2026;
+
+    IF EXISTS (
+        SELECT 1
+        FROM dbo.KyHoaHong AS k
+        WHERE k.Thang = 7 AND k.Nam = 2026
+          AND k.NgayApDung <> '2026-06-15'
+    )
+    BEGIN
+        ROLLBACK TRANSACTION;
+        THROW 51011, N'Test RB-25 failed: nearest applicable rate was not selected.', 1;
+    END;
+    ROLLBACK TRANSACTION;
+PRINT N'PASS RB-25: sp_TinhHoaHongPT chon muc ap dung gan nhat khong sau dau thang.';
+
+BEGIN TRANSACTION;
     DECLARE @MaNVTest INT;
     SELECT TOP (1) @MaNVTest = nv.MaNV
     FROM dbo.NhanVien AS nv

@@ -253,42 +253,89 @@ async function runKT06(tu, den, thang, nam) {
   const baseEl = document.getElementById('kt06Baseline');
   const optEl = document.getElementById('kt06Optimized');
   const cmpEl = document.getElementById('kt06Compare');
+  const transferEl = document.getElementById('kt06Transfers');
+  const hoaHongEl = document.getElementById('kt06HoaHong');
+  const kpiEl = document.getElementById('kt06Kpis');
+  const mismatchEl = document.getElementById('kt06Mismatch');
   const btn = document.getElementById('btnRunKT06');
+  const expectedStart = `${String(nam).padStart(4, '0')}-${String(thang).padStart(2, '0')}-01`;
+  const expectedEndDate = new Date(`${expectedStart}T00:00:00Z`);
+  expectedEndDate.setUTCMonth(expectedEndDate.getUTCMonth() + 1);
+  const expectedEnd = expectedEndDate.toISOString().slice(0, 10);
+  if (tu !== expectedStart || den !== expectedEnd) {
+    showM1Error(el, new Error(`Khoảng ngày đối soát phải trùng kỳ hoa hồng ${thang}/${nam}: ${fmtDate(expectedStart)} đến trước ${fmtDate(expectedEnd)}.`));
+    return;
+  }
   setBusy(btn, true, 'Đang chạy...');
   showMsg(el, 'Đang so sánh kết quả...');
   baseEl.innerHTML = ''; optEl.innerHTML = ''; cmpEl.innerHTML = '';
+  if (kpiEl) kpiEl.innerHTML = '';
+  if (mismatchEl) mismatchEl.innerHTML = '';
+  if (transferEl) transferEl.innerHTML = '';
+  if (hoaHongEl) hoaHongEl.innerHTML = '';
   try {
     const data = await api(`/api/m1/kt06/compare?tu=${encodeURIComponent(tu)}&den=${encodeURIComponent(den)}&thang=${encodeURIComponent(thang)}&nam=${encodeURIComponent(nam)}`);
     const c = data.compare;
     document.getElementById('sqlBaseline').textContent = buildSqlText('baseline', data.bookingTable, tu, den);
     document.getElementById('sqlOptimized').textContent = buildSqlText('optimized', data.bookingTable, tu, den);
 
-    const hlv1Base = c.hlv1.baseline.map(x => `CN ${x.MaCN} (${x.SoBuoi} buổi)`).join(', ') || 'không có';
-    const hlv1Opt = c.hlv1.optimized.map(x => `CN ${x.MaCN} (${x.SoBuoi} buổi)`).join(', ') || 'không có';
     const ok = c.soDongLech === 0;
     const differentGroups = c.baselineVsOptimized.onlyInA.length + c.baselineVsOptimized.onlyInB.length;
     el.innerHTML = `<div class="msg ${ok ? 'ok' : 'err'}">
-      <strong>Kết quả:</strong> Huấn luyện viên số 1 chuyển từ chi nhánh 1 sang chi nhánh 2 từ ngày 16/06/2026.<br/>
-      Theo chi nhánh trên lịch hẹn: <strong>${esc(hlv1Base)}</strong>.<br/>
-      Theo nơi làm việc trong ngày tập: <strong>${esc(hlv1Opt)}</strong>.<br/>
-      ${ok ? 'Kết quả khớp với hoa hồng đã lưu.' : `Có ${esc(c.soDongLech)} dòng khác với hoa hồng đã lưu.`}
-      <span class="muted">Đã kiểm tra ${esc(data.baseline.rowCount)} lịch hẹn.</span>
+      <strong>${ok ? 'Kết quả khớp' : 'Phát hiện sai lệch'}</strong>
+      <span class="muted"> — Kỳ ${esc(thang)}/${esc(nam)}, ngày ${esc(fmtDate(tu))} đến trước ${esc(fmtDate(den))}.</span><br/>
+      ${ok
+        ? 'Cách tính theo ngày làm việc trùng với HoaHongPT đã lưu.'
+        : `Cách tính theo ngày làm việc có ${esc(c.soDongLech)} dòng khác với HoaHongPT đã lưu.`}
     </div>`;
+    if (kpiEl) {
+      kpiEl.innerHTML = `
+        <div class="kt06-kpi"><span class="label">Buổi hoàn thành đã đối soát</span><strong>${esc(data.baseline.rowCount)}</strong><small>nhóm theo lịch hẹn</small></div>
+        <div class="kt06-kpi"><span class="label">Nhóm theo nơi làm việc</span><strong>${esc(data.optimized.rowCount)}</strong><small>theo lịch công tác tại ngày dạy</small></div>
+        <div class="kt06-kpi ${differentGroups === 0 ? 'good' : 'bad'}"><span class="label">Khác nhau hai cách tính</span><strong>${esc(differentGroups)}</strong><small>${differentGroups === 0 ? 'Không phát hiện sai lệch' : 'Cần xem chi tiết'}</small></div>
+        <div class="kt06-kpi ${ok ? 'good' : 'bad'}"><span class="label">Khác với HoaHongPT</span><strong>${esc(c.soDongLech)}</strong><small>${ok ? 'Kết quả đã khớp' : 'Cần kiểm tra lại'}</small></div>`;
+    }
+    if (mismatchEl) {
+      renderTable(mismatchEl, c.storedDifferences || [], {
+        labels: {
+          MaHLV: 'Mã huấn luyện viên',
+          MaCN: 'Chi nhánh',
+          SoBuoi: 'Số buổi',
+          ViTri: 'Loại sai lệch',
+        },
+        rowClass: () => 'hl-bad',
+        empty: 'Không có sai lệch: kết quả theo ngày làm việc khớp HoaHongPT đã lưu.',
+      });
+    }
     const statRows = document.getElementById('statRows'); if (statRows) statRows.textContent = data.optimized.rowCount;
     const statRowsSub = document.getElementById('statRowsSub'); if (statRowsSub) statRowsSub.textContent = `Tháng ${thang}/${nam} · Khác biệt: ${c.soDongLech}`;
-    const b1 = document.getElementById('statHLV1Base'); if (b1) b1.textContent = hlv1Base || '-';
-    const o1 = document.getElementById('statHLV1Opt'); if (o1) o1.textContent = hlv1Opt || '-';
 
     renderTable(baseEl, data.baseline.rows, {
       labels: { MaHLV: 'Mã huấn luyện viên', MaCN: 'Chi nhánh trên lịch hẹn', SoBuoi: 'Số buổi' },
-      rowClass: (r) => Number(r.MaHLV) === 1 ? 'hl-bad' : '',
       empty: 'Không có dòng.'
     });
     renderTable(optEl, data.optimized.rows, {
       labels: { MaHLV: 'Mã huấn luyện viên', MaCN: 'Chi nhánh trong ngày tập', SoBuoi: 'Số buổi' },
-      rowClass: (r) => Number(r.MaHLV) === 1 ? 'good' : '',
       empty: 'Không có dòng.'
     });
+    if (transferEl) {
+      renderTable(transferEl, (data.transfers || []).map(r => ({
+        MaNV: r.MaNV,
+        HoTen: r.HoTen,
+        MaCNCu: r.MaCNCu,
+        MaCNMoi: r.MaCNMoi,
+        NgayApDung: fmtDate(r.NgayApDung),
+      })), {
+        labels: { MaNV: 'Mã NV', HoTen: 'Huấn luyện viên', MaCNCu: 'Chi nhánh cũ', MaCNMoi: 'Chi nhánh mới', NgayApDung: 'Ngày áp dụng' },
+        empty: 'Không có điều chuyển trong khoảng ngày đã chọn.'
+      });
+    }
+    if (hoaHongEl) {
+      renderTable(hoaHongEl, data.hoaHong.rows, {
+        labels: { MaHLV: 'Mã huấn luyện viên', MaCN: 'Chi nhánh', SoBuoi: 'Số buổi' },
+        empty: 'Kỳ này chưa có kết quả HoaHongPT.'
+      });
+    }
 
     const measured = data.measured && data.measured.baseline && data.measured.optimized ? data.measured : null;
     let benchmarkRows = [];
@@ -377,6 +424,20 @@ function wire() {
   document.getElementById('btnXoaKy')?.addEventListener('click', handleXoaKy);
   document.getElementById('formKT06')?.addEventListener('submit', handleKT06);
 
+  function syncKT06PeriodFromMonth() {
+    const f = document.getElementById('formKT06');
+    const thang = Number(f.thang.value);
+    const nam = Number(f.nam.value);
+    if (!thang || thang < 1 || thang > 12 || !nam) return;
+    const start = `${String(nam).padStart(4, '0')}-${String(thang).padStart(2, '0')}-01`;
+    const endDate = new Date(`${start}T00:00:00Z`);
+    endDate.setUTCMonth(endDate.getUTCMonth() + 1);
+    f.tu.value = start;
+    f.den.value = endDate.toISOString().slice(0, 10);
+  }
+  document.querySelector('#formKT06 [name="thang"]')?.addEventListener('change', syncKT06PeriodFromMonth);
+  document.querySelector('#formKT06 [name="nam"]')?.addEventListener('change', syncKT06PeriodFromMonth);
+
   // presets
   document.getElementById('presetLookupBefore')?.addEventListener('click', () => {
     document.getElementById('lookupMaNV').value = 1; document.getElementById('lookupNgay').value = '2026-06-15';
@@ -394,10 +455,20 @@ function wire() {
     document.getElementById('transferMaNV').value = 61; document.getElementById('transferMaCNMoi').value = 2; document.getElementById('transferNgay').value = '2025-01-01';
     showMsg(document.getElementById('transferResult'), 'Ví dụ này không thể lưu vì ngày bắt đầu không hợp lệ. Bấm "Lưu thay đổi" để xem thông báo.', 'info');
   });
-  document.getElementById('btnPresetKT06')?.addEventListener('click', () => {
-    const f = document.getElementById('formKT06');
-    f.tu.value = '2026-06-01'; f.den.value = '2026-07-01'; f.thang.value = 6; f.nam.value = 2026;
-    runKT06('2026-06-01', '2026-07-01', 6, 2026);
+  document.querySelectorAll('[data-kt06-preset]').forEach((button) => {
+    button.addEventListener('click', () => {
+      const thang = Number(button.dataset.thang);
+      const nam = Number(button.dataset.nam || 2026);
+      const f = document.getElementById('formKT06');
+      const start = `${String(nam).padStart(4, '0')}-${String(thang).padStart(2, '0')}-01`;
+      const endDate = new Date(`${start}T00:00:00Z`);
+      endDate.setUTCMonth(endDate.getUTCMonth() + 1);
+      f.tu.value = start;
+      f.den.value = endDate.toISOString().slice(0, 10);
+      f.thang.value = thang;
+      f.nam.value = nam;
+      runKT06(start, endDate.toISOString().slice(0, 10), thang, nam);
+    });
   });
 
   // scenario buttons

@@ -226,7 +226,9 @@
               <p class="muted">So sánh chi nhánh trên lịch hẹn với nơi huấn luyện viên làm việc vào ngày tập.</p>
             </div>
             <div class="head-actions">
-              <button class="btn ghost" type="button" id="btnPresetKT06">Chọn tháng 6/2026</button>
+              <button class="btn ghost" type="button" id="btnPresetKT06" data-kt06-preset data-thang="6" data-nam="2026">Tháng 6/2026</button>
+              <button class="btn ghost" type="button" data-kt06-preset data-thang="7" data-nam="2026">Tháng 7/2026</button>
+              <button class="btn ghost" type="button" data-kt06-preset data-thang="8" data-nam="2026">Tháng 8/2026</button>
               <button class="btn" type="submit" form="formKT06" id="btnRunKT06">So sánh kết quả</button>
             </div>
           </div>
@@ -238,21 +240,59 @@
             <label>Năm <input name="nam" type="number" min="2000" value="2026" required /></label>
           </form>
 
-          <div id="kt06Result" class="result"></div>
+          <div class="kt06-intro">
+            <strong>Mục tiêu</strong>
+            <p>Xác nhận mỗi buổi PT hoàn thành được tính vào đúng chi nhánh và đúng kỳ hoa hồng.</p>
+            <div class="kt06-flow" aria-label="Luồng đối soát">
+              <span><b>1</b> Lịch hẹn ghi nhận</span>
+              <span class="kt06-arrow">→</span>
+              <span><b>2</b> Lịch công tác theo ngày</span>
+              <span class="kt06-arrow">→</span>
+              <span><b>3</b> Hoa hồng đã lưu</span>
+            </div>
+          </div>
 
-          <div class="compare-grid">
-            <div>
-              <div class="subhead">Theo chi nhánh ghi trên lịch hẹn</div>
+          <div id="kt06Result" class="result"></div>
+          <div id="kt06Kpis" class="kt06-kpis"></div>
+
+          <div class="kt06-section">
+            <div class="kt06-section-head">
+              <div>
+                <h3>Kết quả cần xem xét</h3>
+                <p>Các dòng sai khác giữa cách tính đúng và dữ liệu hoa hồng đã lưu.</p>
+              </div>
+            </div>
+            <div id="kt06Mismatch" class="result"></div>
+          </div>
+
+          <div class="kt06-section">
+            <div class="kt06-section-head">
+              <div>
+                <h3>Điều chuyển trong khoảng ngày</h3>
+                <p>Nguyên nhân buổi tập có thể chuyển sang chi nhánh khác.</p>
+              </div>
+            </div>
+            <div id="kt06Transfers" class="result"></div>
+          </div>
+
+          <div class="kt06-grid">
+            <div class="kt06-section">
+              <div class="kt06-section-head"><div><h3>Cách tính theo lịch hẹn</h3><p>Cách gom tạm thời, có thể dùng sai chi nhánh cũ/mới.</p></div></div>
               <div id="kt06Baseline" class="result"></div>
             </div>
-            <div>
-              <div class="subhead">Theo nơi làm việc trong ngày tập</div>
+            <div class="kt06-section">
+              <div class="kt06-section-head"><div><h3>Cách tính theo ngày làm việc</h3><p>Chuẩn: tra chi nhánh trong lịch công tác tại từng ngày dạy.</p></div></div>
               <div id="kt06Optimized" class="result"></div>
             </div>
           </div>
 
-          <div class="subhead">So sánh với hoa hồng đã lưu</div>
-          <div id="kt06Compare" class="result"></div>
+          <details class="details" id="kt06StoredDetails">
+            <summary>Xem chi tiết hoa hồng đã lưu và số liệu đối soát</summary>
+            <div class="subhead">Hoa hồng đã lưu cho kỳ đã chọn</div>
+            <div id="kt06HoaHong" class="result"></div>
+            <div class="subhead">Bảng tổng hợp đối soát</div>
+            <div id="kt06Compare" class="result"></div>
+          </details>
 
           <details class="details">
             <summary>Thông tin dành cho kỹ thuật</summary>
