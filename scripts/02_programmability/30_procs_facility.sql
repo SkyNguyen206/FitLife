@@ -440,7 +440,7 @@ BEGIN
             SELECT lh.MaHLV,
                    CAST(lh.ThoiGianBatDau AS DATE) AS NgayDay,
                    COUNT(*) AS SoBuoiNgay
-            FROM dbo.LichHenPT AS lh
+            FROM dbo.LichHenPT AS lh WITH (INDEX(IX_LichHenPT_ThoiGianBatDau_MaHLV))
             WHERE lh.TrangThai = N'Đã hoàn thành'
               AND lh.ThoiGianBatDau >= @DauKy
               AND lh.ThoiGianBatDau <  @CuoiKy
@@ -458,7 +458,8 @@ BEGIN
           ON c.MaNV = t.MaHLV
          AND c.NgayBatDau <= t.NgayDay
          AND (c.NgayKetThuc IS NULL OR c.NgayKetThuc >= t.NgayDay)
-        GROUP BY t.MaHLV, c.MaCN;
+        GROUP BY t.MaHLV, c.MaCN
+        OPTION (RECOMPILE);
 
         DECLARE @SoDong INT = @@ROWCOUNT;
         PRINT N'Da tinh ky ' + CAST(@Thang AS NVARCHAR(2)) + N'/' + CAST(@Nam AS NVARCHAR(4))

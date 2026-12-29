@@ -5,13 +5,13 @@
    Cach do (dung quy uoc Bao cao GD 2):
      SET STATISTICS IO ON; SET STATISTICS TIME ON + Actual Execution Plan
      + 3 lan chay moi cau hinh (Baseline-1..3, Optim-1..3).
-   - Du lieu that: dbo.LichHenPT (84.000 dong, seed 05_seed_roles_hr_pt.sql).
+   - Du lieu that: dbo.LichHenPT (238.288 dong, full seed).
      Khong con bang mo phong LichHenPT_V5Bench.
    - Baseline: gom buoi theo lh.MaCN (sai RB-21), KHONG co filtered index
      phu tro tren LichHenPT -> quet bang lon.
-   - Optim: gom theo HLV/ngay truoc, JOIN truc tiep dbo.LichSuCongTac tai ngay day
-     + filtered index IX_LichHenPT_ThoiGianBatDau_MaHLV
-     (ThoiGianBatDau, MaHLV) WHERE TrangThai = N'Đã hoàn thành'.
+   - Optim: gom theo HLV/ngay truoc, JOIN truc tiep dbo.LichSuCongTac tai ngay day;
+     ep dung filtered index IX_LichHenPT_ThoiGianBatDau_MaHLV bang index hint
+     de truy van seek/scan dung tap lich da hoan thanh.
    - Script tu dong DROP filtered index benchmark o dau de moi lan chay deu do
      duoc Baseline that; index duoc tao lai truoc 3 lan Optim.
    - Chay bang sqlcmd: -f 65001; bat buoc SET QUOTED_IDENTIFIER ON
@@ -306,7 +306,8 @@ WHERE lh.TrangThai = N'Đã hoàn thành'
   AND lh.ThoiGianBatDau >= @Tu
   AND lh.ThoiGianBatDau <  @Den
 GROUP BY lh.MaHLV, lh.MaCN
-ORDER BY lh.MaHLV, lh.MaCN;
+ORDER BY lh.MaHLV, lh.MaCN
+OPTION (RECOMPILE);
 GO
 
 DECLARE @Tu DATE = '2026-06-01', @Den DATE = '2026-07-01';
@@ -317,7 +318,8 @@ WHERE lh.TrangThai = N'Đã hoàn thành'
   AND lh.ThoiGianBatDau >= @Tu
   AND lh.ThoiGianBatDau <  @Den
 GROUP BY lh.MaHLV, lh.MaCN
-ORDER BY lh.MaHLV, lh.MaCN;
+ORDER BY lh.MaHLV, lh.MaCN
+OPTION (RECOMPILE);
 GO
 
 DECLARE @Tu DATE = '2026-06-01', @Den DATE = '2026-07-01';
@@ -328,7 +330,8 @@ WHERE lh.TrangThai = N'Đã hoàn thành'
   AND lh.ThoiGianBatDau >= @Tu
   AND lh.ThoiGianBatDau <  @Den
 GROUP BY lh.MaHLV, lh.MaCN
-ORDER BY lh.MaHLV, lh.MaCN;
+ORDER BY lh.MaHLV, lh.MaCN
+OPTION (RECOMPILE);
 GO
 
 /* ---------------------------------------------------------------------
@@ -354,7 +357,7 @@ PRINT N'=== KT-06 Optim-1 ===';
     SELECT lh.MaHLV,
            CAST(lh.ThoiGianBatDau AS DATE) AS NgayDay,
            COUNT(*) AS SoBuoiNgay
-    FROM dbo.LichHenPT AS lh
+    FROM dbo.LichHenPT AS lh WITH (INDEX(IX_LichHenPT_ThoiGianBatDau_MaHLV))
     WHERE lh.TrangThai = N'Đã hoàn thành'
       AND lh.ThoiGianBatDau >= @Tu
       AND lh.ThoiGianBatDau <  @Den
@@ -369,7 +372,8 @@ JOIN dbo.LichSuCongTac AS c
  AND c.NgayBatDau <= t.NgayDay
  AND (c.NgayKetThuc IS NULL OR c.NgayKetThuc >= t.NgayDay)
 GROUP BY t.MaHLV, c.MaCN
-ORDER BY t.MaHLV, c.MaCN;
+ORDER BY t.MaHLV, c.MaCN
+OPTION (RECOMPILE);
 GO
 
 DECLARE @Tu DATE = '2026-06-01', @Den DATE = '2026-07-01';
@@ -378,7 +382,7 @@ PRINT N'=== KT-06 Optim-2 ===';
     SELECT lh.MaHLV,
            CAST(lh.ThoiGianBatDau AS DATE) AS NgayDay,
            COUNT(*) AS SoBuoiNgay
-    FROM dbo.LichHenPT AS lh
+    FROM dbo.LichHenPT AS lh WITH (INDEX(IX_LichHenPT_ThoiGianBatDau_MaHLV))
     WHERE lh.TrangThai = N'Đã hoàn thành'
       AND lh.ThoiGianBatDau >= @Tu
       AND lh.ThoiGianBatDau <  @Den
@@ -393,7 +397,8 @@ JOIN dbo.LichSuCongTac AS c
  AND c.NgayBatDau <= t.NgayDay
  AND (c.NgayKetThuc IS NULL OR c.NgayKetThuc >= t.NgayDay)
 GROUP BY t.MaHLV, c.MaCN
-ORDER BY t.MaHLV, c.MaCN;
+ORDER BY t.MaHLV, c.MaCN
+OPTION (RECOMPILE);
 GO
 
 DECLARE @Tu DATE = '2026-06-01', @Den DATE = '2026-07-01';
@@ -402,7 +407,7 @@ PRINT N'=== KT-06 Optim-3 ===';
     SELECT lh.MaHLV,
            CAST(lh.ThoiGianBatDau AS DATE) AS NgayDay,
            COUNT(*) AS SoBuoiNgay
-    FROM dbo.LichHenPT AS lh
+    FROM dbo.LichHenPT AS lh WITH (INDEX(IX_LichHenPT_ThoiGianBatDau_MaHLV))
     WHERE lh.TrangThai = N'Đã hoàn thành'
       AND lh.ThoiGianBatDau >= @Tu
       AND lh.ThoiGianBatDau <  @Den
@@ -417,7 +422,8 @@ JOIN dbo.LichSuCongTac AS c
  AND c.NgayBatDau <= t.NgayDay
  AND (c.NgayKetThuc IS NULL OR c.NgayKetThuc >= t.NgayDay)
 GROUP BY t.MaHLV, c.MaCN
-ORDER BY t.MaHLV, c.MaCN;
+ORDER BY t.MaHLV, c.MaCN
+OPTION (RECOMPILE);
 GO
 
 SET STATISTICS IO OFF;
@@ -459,9 +465,166 @@ SELECT b.MaHLV,
        b.MaCN AS MaCN_Baseline, b.SoBuoi AS SoBuoi_Baseline,
        s.MaCN AS MaCN_Dung,     s.SoBuoi AS SoBuoi_Dung
 FROM base AS b
-JOIN sau AS s ON s.MaHLV = b.MaHLV
-WHERE b.MaCN <> s.MaCN
-ORDER BY b.MaHLV;
+FULL OUTER JOIN sau AS s
+  ON s.MaHLV = b.MaHLV
+ AND s.MaCN = b.MaCN
+WHERE b.SoBuoi IS NULL
+   OR s.SoBuoi IS NULL
+   OR b.SoBuoi <> s.SoBuoi
+ORDER BY COALESCE(b.MaHLV, s.MaHLV);
+GO
+
+/* ---------------------------------------------------------------------
+   6b) RB-21 fixture: tam sua MaCN cua mot lich da hoan thanh.
+        Baseline phai lech; ket qua theo LichSuCongTac phai khong doi.
+   --------------------------------------------------------------------- */
+PRINT N'== [RB-21] FIXTURE: tam sua MaCN lich da hoan thanh (rollback) ==';
+DECLARE @KT06_MaLichHen BIGINT,
+        @KT06_MaCNGoc INT,
+        @KT06_MaCNDung INT,
+        @KT06_MaCNMoi INT,
+        @KT06_SoDongLech INT;
+
+DECLARE @KT06_OptimBefore TABLE
+(
+    MaHLV INT NOT NULL,
+    MaCN INT NOT NULL,
+    SoBuoi INT NOT NULL,
+    PRIMARY KEY (MaHLV, MaCN)
+);
+DECLARE @KT06_BaselineAfter TABLE
+(
+    MaHLV INT NOT NULL,
+    MaCN INT NOT NULL,
+    SoBuoi INT NOT NULL,
+    PRIMARY KEY (MaHLV, MaCN)
+);
+DECLARE @KT06_OptimAfter TABLE
+(
+    MaHLV INT NOT NULL,
+    MaCN INT NOT NULL,
+    SoBuoi INT NOT NULL,
+    PRIMARY KEY (MaHLV, MaCN)
+);
+
+BEGIN TRY
+    BEGIN TRANSACTION;
+
+    SELECT TOP (1)
+           @KT06_MaLichHen = lh.MaLichHen,
+           @KT06_MaCNGoc = lh.MaCN,
+           @KT06_MaCNDung = ls.MaCN
+    FROM dbo.LichHenPT AS lh
+    JOIN dbo.LichSuCongTac AS ls
+      ON ls.MaNV = lh.MaHLV
+     AND ls.NgayBatDau <= CAST(lh.ThoiGianBatDau AS DATE)
+     AND (ls.NgayKetThuc IS NULL OR ls.NgayKetThuc >= CAST(lh.ThoiGianBatDau AS DATE))
+    WHERE lh.TrangThai = N'Đã hoàn thành'
+      AND lh.ThoiGianBatDau >= '2026-06-01'
+      AND lh.ThoiGianBatDau <  '2026-07-01'
+    ORDER BY lh.MaLichHen;
+
+    IF @KT06_MaLichHen IS NULL
+        THROW 51011, N'RB-21 fixture failed: no completed June appointment with work history exists.', 1;
+
+    SELECT TOP (1) @KT06_MaCNMoi = MaCN
+    FROM dbo.ChiNhanh
+    WHERE MaCN <> @KT06_MaCNGoc
+      AND MaCN <> @KT06_MaCNDung
+    ORDER BY MaCN;
+
+    IF @KT06_MaCNMoi IS NULL
+        THROW 51012, N'RB-21 fixture failed: no alternate valid branch exists.', 1;
+
+    ;WITH TheoNgay AS
+    (
+        SELECT lh.MaHLV,
+               CAST(lh.ThoiGianBatDau AS DATE) AS NgayDay,
+               COUNT(*) AS SoBuoiNgay
+        FROM dbo.LichHenPT AS lh
+        WHERE lh.TrangThai = N'Đã hoàn thành'
+          AND lh.ThoiGianBatDau >= '2026-06-01'
+          AND lh.ThoiGianBatDau <  '2026-07-01'
+        GROUP BY lh.MaHLV, CAST(lh.ThoiGianBatDau AS DATE)
+    )
+    INSERT INTO @KT06_OptimBefore (MaHLV, MaCN, SoBuoi)
+    SELECT t.MaHLV, c.MaCN, SUM(t.SoBuoiNgay)
+    FROM TheoNgay AS t
+    JOIN dbo.LichSuCongTac AS c
+      ON c.MaNV = t.MaHLV
+     AND c.NgayBatDau <= t.NgayDay
+     AND (c.NgayKetThuc IS NULL OR c.NgayKetThuc >= t.NgayDay)
+    GROUP BY t.MaHLV, c.MaCN;
+
+    UPDATE dbo.LichHenPT
+    SET MaCN = @KT06_MaCNMoi
+    WHERE MaLichHen = @KT06_MaLichHen
+      AND TrangThai = N'Đã hoàn thành';
+
+    IF @@ROWCOUNT <> 1
+        THROW 51013, N'RB-21 fixture failed: appointment branch was not updated.', 1;
+
+    INSERT INTO @KT06_BaselineAfter (MaHLV, MaCN, SoBuoi)
+    SELECT lh.MaHLV, lh.MaCN, COUNT(*)
+    FROM dbo.LichHenPT AS lh
+    WHERE lh.TrangThai = N'Đã hoàn thành'
+      AND lh.ThoiGianBatDau >= '2026-06-01'
+      AND lh.ThoiGianBatDau <  '2026-07-01'
+    GROUP BY lh.MaHLV, lh.MaCN;
+
+    ;WITH TheoNgay AS
+    (
+        SELECT lh.MaHLV,
+               CAST(lh.ThoiGianBatDau AS DATE) AS NgayDay,
+               COUNT(*) AS SoBuoiNgay
+        FROM dbo.LichHenPT AS lh
+        WHERE lh.TrangThai = N'Đã hoàn thành'
+          AND lh.ThoiGianBatDau >= '2026-06-01'
+          AND lh.ThoiGianBatDau <  '2026-07-01'
+        GROUP BY lh.MaHLV, CAST(lh.ThoiGianBatDau AS DATE)
+    )
+    INSERT INTO @KT06_OptimAfter (MaHLV, MaCN, SoBuoi)
+    SELECT t.MaHLV, c.MaCN, SUM(t.SoBuoiNgay)
+    FROM TheoNgay AS t
+    JOIN dbo.LichSuCongTac AS c
+      ON c.MaNV = t.MaHLV
+     AND c.NgayBatDau <= t.NgayDay
+     AND (c.NgayKetThuc IS NULL OR c.NgayKetThuc >= t.NgayDay)
+    GROUP BY t.MaHLV, c.MaCN;
+
+    SELECT @KT06_SoDongLech = COUNT(*)
+    FROM @KT06_BaselineAfter AS b
+    FULL OUTER JOIN @KT06_OptimAfter AS o
+      ON o.MaHLV = b.MaHLV
+     AND o.MaCN = b.MaCN
+    WHERE b.MaHLV IS NULL
+       OR o.MaHLV IS NULL
+       OR b.SoBuoi <> o.SoBuoi;
+
+    IF @KT06_SoDongLech = 0
+        THROW 51014, N'RB-21 fixture failed: changed baseline did not diverge from correct grouping.', 1;
+
+    IF EXISTS (
+        SELECT MaHLV, MaCN, SoBuoi FROM @KT06_OptimBefore
+        EXCEPT
+        SELECT MaHLV, MaCN, SoBuoi FROM @KT06_OptimAfter
+    )
+    OR EXISTS (
+        SELECT MaHLV, MaCN, SoBuoi FROM @KT06_OptimAfter
+        EXCEPT
+        SELECT MaHLV, MaCN, SoBuoi FROM @KT06_OptimBefore
+    )
+        THROW 51015, N'RB-21 fixture failed: optimized grouping changed after MaCN-only update.', 1;
+
+    ROLLBACK TRANSACTION;
+    PRINT N'PASS RB-21 fixture: baseline diverged; optimized grouping unchanged; update rolled back.';
+END TRY
+BEGIN CATCH
+    IF XACT_STATE() <> 0
+        ROLLBACK TRANSACTION;
+    PRINT N'FAIL RB-21 fixture: ' + ERROR_MESSAGE();
+    THROW;
+END CATCH;
 GO
 
 /* ---------------------------------------------------------------------
